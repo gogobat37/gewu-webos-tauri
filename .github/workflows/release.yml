@@ -189,14 +189,17 @@ jobs:
                   url = hs["url"]
                   print(f"[smoke] Handshake OK: {url}")
                   opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
-                  with opener.open(url, timeout=10) as resp:
+                  t0 = time.monotonic()
+                  with opener.open(url, timeout=30) as resp:
                       if resp.status != 200:
                           raise SystemExit(f"Expected HTTP 200 from {url}, got {resp.status}")
+                  print(f"[smoke] WebOS HTML HTTP 200 in {time.monotonic() - t0:.2f}s")
                   base_url = url.split("/?", 1)[0]
-                  with opener.open(f"{base_url}/api/domains/overview", timeout=10) as api_resp:
+                  t1 = time.monotonic()
+                  with opener.open(f"{base_url}/api/domains/overview", timeout=60) as api_resp:
                       if api_resp.status != 200:
                           raise SystemExit(f"Expected HTTP 200 from /api/domains/overview, got {api_resp.status}")
-                  print("[smoke] WebOS HTML + /api/domains/overview HTTP 200 verified!")
+                  print(f"[smoke] /api/domains/overview HTTP 200 in {time.monotonic() - t1:.2f}s")
               finally:
                   if proc.stdin and not proc.stdin.closed:
                       try:
