@@ -149,8 +149,14 @@ def install_python_packages(py_dir: Path, target: str) -> None:
         and host_sys == "darwin"
         and host_arch in {"arm64", "aarch64"}
     )
+    is_macos_cross_arm64 = (
+        target == "aarch64-apple-darwin"
+        and host_sys == "darwin"
+        and host_arch in {"x86_64", "amd64"}
+    )
 
-    if is_macos_cross_x64:
+    if is_macos_cross_x64 or is_macos_cross_arm64:
+        wheel_platform = "macosx_12_0_x86_64" if is_macos_cross_x64 else "macosx_12_0_arm64"
         site_packages = py_dir / "lib" / "python3.12" / "site-packages"
         site_packages.mkdir(parents=True, exist_ok=True)
         base_cmd = [
@@ -170,9 +176,9 @@ def install_python_packages(py_dir: Path, target: str) -> None:
             "cp312",
             "--only-binary=:all:",
             "--platform",
-            "macosx_12_0_x86_64",
+            wheel_platform,
         ]
-        print(f"[pip] Cross-installing x86_64 wheels into {site_packages}")
+        print(f"[pip] Cross-installing {wheel_platform} wheels into {site_packages}")
         subprocess.run(base_cmd + REQUIRED_PIP_PACKAGES, check=True)
         for pkg in OPTIONAL_PIP_PACKAGES:
             rc = subprocess.run(base_cmd + [pkg], check=False).returncode
