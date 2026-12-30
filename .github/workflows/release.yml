@@ -292,12 +292,22 @@ jobs:
           mkdir -p dmg-stage "$DMG_DIR"
           cp -R "$APP_PATH" dmg-stage/
           ln -s /Applications dmg-stage/Applications
-          hdiutil create \
-            -volname "Gewu WebOS" \
-            -srcfolder dmg-stage \
-            -ov \
-            -format UDZO \
-            "$DMG_OUT"
+          for attempt in 1 2 3 4; do
+            if hdiutil create \
+              -volname "Gewu WebOS" \
+              -srcfolder dmg-stage \
+              -ov \
+              -format UDZO \
+              "$DMG_OUT"; then
+              break
+            fi
+            echo "[hdiutil] Attempt $attempt failed (Resource busy); retrying in $((attempt * 5))s..."
+            rm -f "$DMG_OUT"
+            sleep $((attempt * 5))
+            if [[ "$attempt" == "4" ]]; then
+              exit 1
+            fi
+          done
           rm -rf dmg-stage
           ls -lh "$DMG_OUT"
 
