@@ -37,11 +37,13 @@ jobs:
           - name: macos-aarch64
             platform: macos-15-intel
             target: aarch64-apple-darwin
-            bundles: app,dmg
+            bundles: app
+            dmg_arch: aarch64
           - name: macos-x86_64
             platform: macos-15-intel
             target: x86_64-apple-darwin
-            bundles: app,dmg
+            bundles: app
+            dmg_arch: x64
           - name: windows-x86_64
             platform: windows-latest
             target: x86_64-pc-windows-msvc
@@ -128,6 +130,28 @@ jobs:
           NO_STRIP: 'true'
           APPIMAGE_EXTRACT_AND_RUN: '1'
         run: npx tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
+
+      - name: Package macOS DMG directly via hdiutil
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          PKG_VER=$(node -p "require('./package.json').version")
+          APP_PATH="src-tauri/target/${{ matrix.target }}/release/bundle/macos/Gewu WebOS.app"
+          DMG_DIR="src-tauri/target/${{ matrix.target }}/release/bundle/dmg"
+          DMG_OUT="${DMG_DIR}/Gewu WebOS_${PKG_VER}_${{ matrix.dmg_arch }}.dmg"
+          rm -rf dmg-stage "$DMG_DIR"
+          mkdir -p dmg-stage "$DMG_DIR"
+          cp -R "$APP_PATH" dmg-stage/
+          ln -s /Applications dmg-stage/Applications
+          hdiutil create \
+            -volname "Gewu WebOS" \
+            -srcfolder dmg-stage \
+            -ov \
+            -format UDZO \
+            "$DMG_OUT"
+          rm -rf dmg-stage
+          ls -lh "$DMG_OUT"
 
       - name: Collect release installers
         shell: python
