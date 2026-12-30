@@ -125,15 +125,15 @@ jobs:
         if: matrix.name != 'macos-aarch64'
         shell: python
         run: |
-          import json, os, pathlib, subprocess, tempfile, time, urllib.request, zipfile
+          import http.cookiejar, json, os, pathlib, subprocess, tempfile, time, urllib.request, zipfile
 
-          res = pathlib.Path("src-tauri/resources")
+          res = pathlib.Path("src-tauri/resources").resolve()
           is_win = os.name == "nt"
           py_exe = res / ("python/python.exe" if is_win else "python/bin/python3.12")
           if not py_exe.is_file():
               raise SystemExit(f"Missing bundled python: {py_exe}")
 
-          with tempfile.TemporaryDirectory(prefix="gewu-smoke-") as td:
+          with tempfile.TemporaryDirectory(prefix="gewu-smoke-", ignore_cleanup_errors=True) as td:
               ws = pathlib.Path(td) / "workspace"
               ws.mkdir(parents=True, exist_ok=True)
               with zipfile.ZipFile(res / "workspace.zip", "r") as zf:
@@ -157,47 +157,61 @@ jobs:
                   encoding="utf-8",
                   errors="replace",
               )
-              hs = None
-              stderr_lines = []
-              deadline = time.monotonic() + 25.0
-              while time.monotonic() < deadline:
-                  line = proc.stderr.readline()
-                  if not line:
-                      if proc.poll() is not None:
-                          break
-                      time.sleep(0.05)
-                      continue
-                  line_s = line.strip()
-                  stderr_lines.append(line_s)
-                  try:
-                      obj = json.loads(line_s)
-                      if isinstance(obj, dict) and obj.get("event") == "listening":
-                          hs = obj
-                          break
-                  except json.JSONDecodeError:
-                      pass
-
-              if hs is None:
-                  proc.kill()
-                  out, err = proc.communicate(timeout=5)
-                  raise SystemExit(
-                      f"Backend failed handshake (rc={proc.returncode}).\n"
-                      f"[stderr]\n{chr(10).join(stderr_lines)}\n{err}\n[stdout]\n{out}"
-                  )
-
-              url = hs["url"]
-              print(f"[smoke] Handshake OK: {url}")
-              with urllib.request.urlopen(url, timeout=10) as resp:
-                  if resp.status != 200:
-                      raise SystemExit(f"Expected HTTP 200 from {url}, got {resp.status}")
-              print("[smoke] HTTP 200 verified!")
-              if proc.stdin:
-                  proc.stdin.close()
               try:
-                  proc.wait(timeout=10)
-              except subprocess.TimeoutExpired:
-                  proc.terminate()
-                  proc.wait(timeout=5)
+                  hs = None
+                  stderr_lines = []
+                  deadline = time.monotonic() + 25.0
+                  while time.monotonic() < deadline:
+                      line = proc.stderr.readline()
+                      if not line:
+                          if proc.poll() is not None:
+                              break
+                          time.sleep(0.05)
+                          continue
+                      line_s = line.strip()
+                      stderr_lines.append(line_s)
+                      try:
+                          obj = json.loads(line_s)
+                          if isinstance(obj, dict) and obj.get("event") == "listening":
+                              hs = obj
+                              break
+                      except json.JSONDecodeError:
+                          pass
+
+                  if hs is None:
+                      proc.kill()
+                      out, err = proc.communicate(timeout=5)
+                      raise SystemExit(
+                          f"Backend failed handshake (rc={proc.returncode}).\n"
+                          f"[stderr]\n{chr(10).join(stderr_lines)}\n{err}\n[stdout]\n{out}"
+                      )
+
+                  url = hs["url"]
+                  print(f"[smoke] Handshake OK: {url}")
+                  opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+                  with opener.open(url, timeout=10) as resp:
+                      if resp.status != 200:
+                          raise SystemExit(f"Expected HTTP 200 from {url}, got {resp.status}")
+                  base_url = url.split("/?", 1)[0]
+                  with opener.open(f"{base_url}/api/domains/overview", timeout=10) as api_resp:
+                      if api_resp.status != 200:
+                          raise SystemExit(f"Expected HTTP 200 from /api/domains/overview, got {api_resp.status}")
+                  print("[smoke] WebOS HTML + /api/domains/overview HTTP 200 verified!")
+              finally:
+                  if proc.stdin and not proc.stdin.closed:
+                      try:
+                          proc.stdin.close()
+                      except OSError:
+                          pass
+                  try:
+                      proc.wait(timeout=8)
+                  except subprocess.TimeoutExpired:
+                      proc.terminate()
+                      try:
+                          proc.wait(timeout=5)
+                      except subprocess.TimeoutExpired:
+                          proc.kill()
+                          proc.wait(timeout=5)
 
       - name: Install frontend dependencies
         run: npm ci
