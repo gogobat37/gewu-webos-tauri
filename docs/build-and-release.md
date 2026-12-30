@@ -69,19 +69,19 @@ flowchart LR
 
 ### 2.3 预期产物清单
 
-单次完整构建会在 Release 中产出 **10 个安装包 + 1 个校验文件**：
+单次完整构建会在 Release 中产出 **8 个安装包 + 1 个校验文件**：
 
 | 平台 | 文件名模式 |
 | :--- | :--- |
 | macOS Apple Silicon (`aarch64`) | `Gewu.WebOS_<ver>_aarch64.dmg` |
 | macOS Intel (`x86_64`) | `Gewu.WebOS_<ver>_x64.dmg` |
-| Windows x64 (`x86_64`) | `Gewu.WebOS_<ver>_x64-setup.exe`、`Gewu.WebOS_<ver>_x64_en-US.msi` |
-| Windows ARM64 (`aarch64`) | `Gewu.WebOS_<ver>_arm64-setup.exe`、`Gewu.WebOS_<ver>_arm64_en-US.msi` |
-| Linux x64 (`x86_64`) | `Gewu.WebOS_<ver>_amd64.deb`、`Gewu.WebOS_<ver>_amd64.AppImage` |
-| Linux ARM64 (`aarch64`) | `Gewu.WebOS_<ver>_arm64.deb`、`Gewu.WebOS_<ver>_aarch64.AppImage` |
+| Windows x64 (`x86_64`) | `Gewu.WebOS_<ver>_x64-setup.exe` |
+| Windows ARM64 (`aarch64`) | `Gewu.WebOS_<ver>_arm64-setup.exe` |
+| Linux 桌面版（`.deb`） | `Gewu.WebOS_<ver>_amd64.deb`、`Gewu.WebOS_<ver>_arm64.deb` |
+| Linux 无桌面版（自解压 `.sh`） | `Gewu.WebOS_<ver>_amd64.sh`、`Gewu.WebOS_<ver>_arm64.sh` |
 | SHA-256 校验 | `SHA256SUMS.txt` |
 
-*(注：GitHub Release 上传时会自动将文件名中的空格标准化为 `.`，例如 `Gewu WebOS_1.1.0_aarch64.dmg` 变为 `Gewu.WebOS_1.1.0_aarch64.dmg`。)*
+*(注：无图形界面的 Linux 执行 `bash Gewu.WebOS_<ver>_arm64.sh --port 18760` 即可一键解压独立 Python 3.12 + Git + 工作区并后台启动 WebOS，终端会输出浏览器登录 URL 及 `ssh -N -L` 端口转发命令；后续通过 `gewu-webos-server start|status|logs|stop|restart` 管理。)*
 
 ---
 

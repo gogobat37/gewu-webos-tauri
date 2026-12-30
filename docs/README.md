@@ -11,16 +11,16 @@
 | [troubleshooting-and-notes.md](troubleshooting-and-notes.md) | 跨平台实战注意事项、CI 踩坑复盘（macOS DMG / Runner 队列 / Linux ARM64 / Windows MinGit）、签名公证与冒烟清单 |
 | [../PACKAGING.md](../PACKAGING.md) | 早期 macOS ARM64 本地打包速查与历史构建记录 |
 
-## 支持的目标矩阵（6 平台）
+## 支持的目标矩阵（6 平台 · 8 个安装包）
 
 | 平台标识 | Rust Target Triple | CI Runner | 安装包格式 |
 | :--- | :--- | :--- | :--- |
 | `macos-aarch64` | `aarch64-apple-darwin` | `macos-15-intel`（交叉编译） | `.dmg`（内置 `.app`） |
 | `macos-x86_64` | `x86_64-apple-darwin` | `macos-15-intel` | `.dmg`（内置 `.app`） |
-| `windows-x86_64` | `x86_64-pc-windows-msvc` | `windows-latest` | `.exe` (NSIS) / `.msi` |
-| `windows-aarch64` | `aarch64-pc-windows-msvc` | `windows-11-arm` | `.exe` (NSIS) / `.msi` |
-| `linux-x86_64` | `x86_64-unknown-linux-gnu` | `ubuntu-22.04` | `.deb` / `.AppImage` |
-| `linux-aarch64` | `aarch64-unknown-linux-gnu` | `ubuntu-24.04-arm` | `.deb` / `.AppImage` |
+| `windows-x86_64` | `x86_64-pc-windows-msvc` | `windows-latest` | `-setup.exe` (NSIS) |
+| `windows-aarch64` | `aarch64-pc-windows-msvc` | `windows-11-arm` | `-setup.exe` (NSIS) |
+| `linux-x86_64` | `x86_64-unknown-linux-gnu` | `ubuntu-22.04` | `.deb`（桌面）/ `.sh`（无桌面服务端一键脚本） |
+| `linux-aarch64` | `aarch64-unknown-linux-gnu` | `ubuntu-24.04-arm` | `.deb`（桌面）/ `.sh`（无桌面服务端一键脚本） |
 
 ## 仓库边界约定
 

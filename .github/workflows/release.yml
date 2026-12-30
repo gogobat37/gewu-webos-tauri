@@ -47,19 +47,21 @@ jobs:
           - name: windows-x86_64
             platform: windows-latest
             target: x86_64-pc-windows-msvc
-            bundles: nsis,msi
+            bundles: nsis
           - name: windows-aarch64
             platform: windows-11-arm
             target: aarch64-pc-windows-msvc
-            bundles: nsis,msi
+            bundles: nsis
           - name: linux-x86_64
             platform: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
-            bundles: deb,appimage
+            bundles: deb
+            linux_arch: amd64
           - name: linux-aarch64
             platform: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
-            bundles: deb,appimage
+            bundles: deb
+            linux_arch: arm64
 
     steps:
       - name: Checkout Tauri shell repo
@@ -299,6 +301,27 @@ jobs:
           rm -rf dmg-stage
           ls -lh "$DMG_OUT"
 
+      - name: Build & smoke-test headless Linux .sh bundle
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          PKG_VER=$(node -p "require('./package.json').version")
+          SH_OUT="dist-artifacts/Gewu.WebOS_${PKG_VER}_${{ matrix.linux_arch }}.sh"
+          mkdir -p dist-artifacts
+          python scripts/build_linux_headless_sh.py \
+            --arch "${{ matrix.linux_arch }}" \
+            --version "$PKG_VER" \
+            --output "$SH_OUT"
+          ls -lh "$SH_OUT"
+          # End-to-end smoke test of self-extracting headless .sh installer & launcher
+          TEST_PREFIX="/tmp/gewu-sh-smoke"
+          rm -rf "$TEST_PREFIX"
+          bash "$SH_OUT" --prefix "$TEST_PREFIX" --port 0
+          "$TEST_PREFIX/bin/gewu-webos-server" status
+          "$TEST_PREFIX/bin/gewu-webos-server" stop
+          rm -rf "$TEST_PREFIX"
+
       - name: Collect release installers
         shell: python
         run: |
@@ -312,11 +335,9 @@ jobs:
           patterns = [
               "dmg/*.dmg",
               "nsis/*.exe",
-              "msi/*.msi",
               "deb/*.deb",
-              "appimage/*.AppImage",
           ]
-          copied = []
+          copied = [fp.name for fp in sorted(out_dir.glob("*.sh")) if fp.is_file()]
           for pat in patterns:
               for fp in sorted(bundle_root.glob(pat)):
                   if fp.is_file():
@@ -387,12 +408,21 @@ jobs:
 
           NOTES="Multi-platform Tauri v2 build for Gewu WebOS (${PKG_VER}).
 
-          Included targets:
-          - macOS Apple Silicon (aarch64) & Intel (x86_64)
-          - Windows x64 & ARM64 (NSIS / MSI)
-          - Linux x64 & ARM64 (DEB / AppImage)
+          Included targets (8 packages):
+          - **macOS**: \`Gewu.WebOS_${PKG_VER}_aarch64.dmg\` (Apple Silicon) · \`Gewu.WebOS_${PKG_VER}_x64.dmg\` (Intel)
+          - **Windows**: \`Gewu.WebOS_${PKG_VER}_x64-setup.exe\` · \`Gewu.WebOS_${PKG_VER}_arm64-setup.exe\`
+          - **Linux Desktop (.deb)**: \`Gewu.WebOS_${PKG_VER}_amd64.deb\` · \`Gewu.WebOS_${PKG_VER}_arm64.deb\`
+          - **Linux Headless Server (.sh)**: \`Gewu.WebOS_${PKG_VER}_amd64.sh\` · \`Gewu.WebOS_${PKG_VER}_arm64.sh\`
 
           Source workspace: \`gogobat37/GewuZone@${{ inputs.source_ref || 'main' }}\`
+
+          > **无图形界面 Linux（.sh 一键安装并启动，浏览器访问）**：
+          > \`\`\`bash
+          > curl -fLO https://github.com/gogobat37/gewu-webos-tauri/releases/download/${TAG}/Gewu.WebOS_${PKG_VER}_arm64.sh
+          > bash Gewu.WebOS_${PKG_VER}_arm64.sh --port 18760
+          > # 在本机终端执行输出提示中的 ssh -N -L 18760:127.0.0.1:18760 ... 并在浏览器打开打印的 Login URL
+          > # 后续管理：gewu-webos-server start | status | logs | stop | restart
+          > \`\`\`
 
           > **macOS 首次打开提示（未配置 Apple 公证证书时）**：
           > 浏览器下载的 DMG 会附带系统隔离属性（\`com.apple.quarantine\`），拖入「应用程序」后如提示「已损坏，无法打开」，在终端执行一次以下命令解除隔离即可正常打开：
