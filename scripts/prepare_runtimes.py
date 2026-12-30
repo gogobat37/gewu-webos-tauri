@@ -246,6 +246,7 @@ def _is_macho_universal(path: Path) -> bool:
 def _copy_or_thin_macos(src: Path, dst: Path, lipo_arch: str) -> None:
     dst.parent.mkdir(parents=True, exist_ok=True)
     real_src = src.resolve()
+    thinned = False
     if _is_macho_universal(real_src):
         res = subprocess.run(
             ["lipo", "-thin", lipo_arch, str(real_src), "-output", str(dst)],
@@ -255,10 +256,19 @@ def _copy_or_thin_macos(src: Path, dst: Path, lipo_arch: str) -> None:
         )
         if res.returncode == 0:
             os.chmod(dst, 0o755)
-            return
-    shutil.copy2(real_src, dst)
-    if os.access(real_src, os.X_OK):
-        os.chmod(dst, 0o755)
+            thinned = True
+    if not thinned:
+        shutil.copy2(real_src, dst)
+        if os.access(real_src, os.X_OK):
+            os.chmod(dst, 0o755)
+    # lipo -thin invalidates Apple's original signature; re-sign ad-hoc so ARM64 macOS accepts the binary.
+    if thinned:
+        subprocess.run(
+            ["codesign", "--force", "--sign", "-", str(dst)],
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
 
 
 def prepare_git_macos(target: str, dst_git: Path) -> None:

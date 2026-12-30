@@ -121,6 +121,84 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python scripts/prepare_runtimes.py --target ${{ matrix.target }}
 
+      - name: Smoke test bundled backend handshake (native runners)
+        if: matrix.name != 'macos-aarch64'
+        shell: python
+        run: |
+          import json, os, pathlib, subprocess, tempfile, time, urllib.request, zipfile
+
+          res = pathlib.Path("src-tauri/resources")
+          is_win = os.name == "nt"
+          py_exe = res / ("python/python.exe" if is_win else "python/bin/python3.12")
+          if not py_exe.is_file():
+              raise SystemExit(f"Missing bundled python: {py_exe}")
+
+          with tempfile.TemporaryDirectory(prefix="gewu-smoke-") as td:
+              ws = pathlib.Path(td) / "workspace"
+              ws.mkdir(parents=True, exist_ok=True)
+              with zipfile.ZipFile(res / "workspace.zip", "r") as zf:
+                  zf.extractall(ws)
+
+              env = os.environ.copy()
+              for k in ("PYTHONPATH", "PYTHONHOME", "PYTHONSTARTUP", "PYTHONUSERBASE", "GEWU_ACTOR", "GEWU_BADGE"):
+                  env.pop(k, None)
+              env["GEWU_WORKSPACE_ROOT"] = str(ws)
+              env["PYTHONUTF8"] = "1"
+              env["PYTHONNOUSERSITE"] = "1"
+
+              proc = subprocess.Popen(
+                  [str(py_exe), "-I", "-X", "utf8", "-B", str(ws / "gewu"), "web", "--desktop", "--port", "0", "--idle-sec", "0", "--exit-on-stdin-eof"],
+                  cwd=str(ws),
+                  env=env,
+                  stdin=subprocess.PIPE,
+                  stdout=subprocess.PIPE,
+                  stderr=subprocess.PIPE,
+                  text=True,
+                  encoding="utf-8",
+                  errors="replace",
+              )
+              hs = None
+              stderr_lines = []
+              deadline = time.monotonic() + 25.0
+              while time.monotonic() < deadline:
+                  line = proc.stderr.readline()
+                  if not line:
+                      if proc.poll() is not None:
+                          break
+                      time.sleep(0.05)
+                      continue
+                  line_s = line.strip()
+                  stderr_lines.append(line_s)
+                  try:
+                      obj = json.loads(line_s)
+                      if isinstance(obj, dict) and obj.get("event") == "listening":
+                          hs = obj
+                          break
+                  except json.JSONDecodeError:
+                      pass
+
+              if hs is None:
+                  proc.kill()
+                  out, err = proc.communicate(timeout=5)
+                  raise SystemExit(
+                      f"Backend failed handshake (rc={proc.returncode}).\n"
+                      f"[stderr]\n{chr(10).join(stderr_lines)}\n{err}\n[stdout]\n{out}"
+                  )
+
+              url = hs["url"]
+              print(f"[smoke] Handshake OK: {url}")
+              with urllib.request.urlopen(url, timeout=10) as resp:
+                  if resp.status != 200:
+                      raise SystemExit(f"Expected HTTP 200 from {url}, got {resp.status}")
+              print("[smoke] HTTP 200 verified!")
+              if proc.stdin:
+                  proc.stdin.close()
+              try:
+                  proc.wait(timeout=10)
+              except subprocess.TimeoutExpired:
+                  proc.terminate()
+                  proc.wait(timeout=5)
+
       - name: Install frontend dependencies
         run: npm ci
 
@@ -130,6 +208,47 @@ jobs:
           NO_STRIP: 'true'
           APPIMAGE_EXTRACT_AND_RUN: '1'
         run: npx tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
+
+      - name: Ad-hoc sign and verify macOS .app bundle
+        if: runner.os == 'macOS'
+        shell: python
+        run: |
+          import pathlib, subprocess
+
+          app_path = pathlib.Path("src-tauri/target") / "${{ matrix.target }}" / "release/bundle/macos/Gewu WebOS.app"
+          res_root = app_path / "Contents/Resources"
+          macho_magics = {
+              b"\xfe\xed\xfa\xce", b"\xce\xfa\xed\xfe",
+              b"\xfe\xed\xfa\xcf", b"\xcf\xfa\xed\xfe",
+              b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca",
+          }
+
+          signed = 0
+          for fp in sorted(res_root.rglob("*")):
+              if not fp.is_file() or fp.is_symlink():
+                  continue
+              try:
+                  with fp.open("rb") as f:
+                      hdr = f.read(4)
+              except OSError:
+                  continue
+              if hdr in macho_magics:
+                  subprocess.run(
+                      ["codesign", "--force", "--sign", "-", str(fp)],
+                      check=True,
+                  )
+                  signed += 1
+          print(f"[codesign] Re-signed {signed} nested Mach-O binaries inside Contents/Resources")
+
+          subprocess.run(
+              ["codesign", "--force", "--deep", "--sign", "-", str(app_path)],
+              check=True,
+          )
+          subprocess.run(
+              ["codesign", "--verify", "--deep", "--strict", "--verbose=2", str(app_path)],
+              check=True,
+          )
+          print("[codesign] Strict deep verification PASSED!")
 
       - name: Package macOS DMG directly via hdiutil
         if: runner.os == 'macOS'
@@ -246,7 +365,13 @@ jobs:
           - Windows x64 & ARM64 (NSIS / MSI)
           - Linux x64 & ARM64 (DEB / AppImage)
 
-          Source workspace: \`gogobat37/GewuZone@${{ inputs.source_ref || 'main' }}\`"
+          Source workspace: \`gogobat37/GewuZone@${{ inputs.source_ref || 'main' }}\`
+
+          > **macOS 首次打开提示（未配置 Apple 公证证书时）**：
+          > 浏览器下载的 DMG 会附带系统隔离属性（\`com.apple.quarantine\`），拖入「应用程序」后如提示「已损坏，无法打开」，在终端执行一次以下命令解除隔离即可正常打开：
+          > \`\`\`bash
+          > xattr -cr \"/Applications/Gewu WebOS.app\"
+          > \`\`\`"
 
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release-files/* --clobber

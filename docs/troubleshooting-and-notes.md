@@ -46,13 +46,17 @@
 
 ## 2. 跨平台运行时与代码注意事项
 
-### 2.1 Windows x64 与 ARM64 路径及窗口差异（已在 `lib.rs` 适配）
+### 2.1 Windows 兼容与启动排查要点（已在 `lib.rs` 与 `gewu_daemon.py` 适配）
+- **禁止顶层无保护 Unix 专属导入**：`GewuSpace/services/gewu_daemon.py` 在 `ApprovalConsoleServer.__init__` 阶段即被加载，必须对 `fcntl` 做可选导入并在 `os.name == "nt"` 时改用 `msvcrt.locking`，同时保护 `os.getuid()` / `os.getgid()`，否则 Windows 启动 `gewu web --desktop` 会直接抛出 `ModuleNotFoundError`。
+- **剥离 Windows `\\?\` verbatim 路径前缀**：Tauri v2 在 Windows 上 `resource_dir()` / `app_data_dir()` 可能返回 `\\?\C:\...` 前缀路径，`lib.rs` 已通过 `strip_win_verbatim()` 统一剥离，避免 `PATH` 拼接与子进程解析异常。
+- **同时捕获 `stdout` 与 `stderr`**：`gewu` 网关的 `_guard_error` JSON 输出到 `stdout`，`lib.rs` 已同时管道收集 `stdout`、`stderr` 与进程退出码，并在启动失败弹窗中展示完整诊断信息。
 - **`PATH` 拼接**：必须使用 `std::env::join_paths`（Windows 为 `;`，Unix 为 `:`），不能硬编码 `:`；并保留 `SystemRoot\System32` 及宿主 `PATH` 尾部，确保系统 DLL 与外部 CLI 正常解析。
 - **MinGit 架构目录差异**：
   - Windows x64 MinGit 的工具链目录为 `mingw64/`；
   - Windows ARM64 MinGit 的工具链目录为 `clangarm64/`；
   - `src-tauri/src/lib.rs` 中的 `resolve_git_env()` 动态探测 `cmd`、`mingw64/*`、`clangarm64/*`、`libexec/git-core`，仅在目录真实存在时才设置 `GIT_EXEC_PATH` / `GIT_TEMPLATE_DIR`。
 - **防止弹出黑框**：Windows 上启动后端 Python 与后台 OpenCode 进程均已附加 `creation_flags(0x0800_0000)`（`CREATE_NO_WINDOW`）。
+- **CI 真机冒烟拦截**：`.github/workflows/release.yml` 在 Windows x64 / Windows ARM64 / Linux x64 / Linux ARM64 / macOS x64 原生 Runner 上均会在打包前实际解压 `workspace.zip`、拉起内置 Python 执行 `gewu web --desktop` 并校验 `listening` 握手与 HTTP 200。
 
 ### 2.2 各平台安装包体积差异说明
 - `prepare_runtimes.py` 对核心包（`PyYAML`、`psutil`）强制要求安装成功，对重型 PDF 布局可选包（`pymupdf`、`pymupdf4llm`、`pymupdf_layout`）采用 `--only-binary=:all:` 尽力安装。
@@ -72,12 +76,17 @@
   - **严格保留** `volumes/`（业务数据卷）和 `.runtime/`（含外部数据卷绑定与 WebOS 配置）。
 - **覆盖安装前先完全退出旧版**：由于启用了系统托盘驻留（关窗只隐藏不退出），安装新版前请先在系统托盘右键/点击选择 **「完全退出（停止后台任务）」**。
 
-### 3.2 macOS 代码签名与 Gatekeeper
-- 默认 CI/本地产物为 `adhoc` 临时签名；分发给其他 Mac 首次打开若被 Gatekeeper 拦截，可右键「打开」或执行：
-  ```bash
-  xattr -dr com.apple.quarantine "/Applications/Gewu WebOS.app"
-  ```
-- 正式对外分发时，可在 GitHub Secrets 配置 Apple 开发者证书与公证凭据：
+### 3.2 macOS 代码签名、Bundle 完整性与 Gatekeeper
+- **Bundle 级完整签名（CI 已强制校验）**：
+  - `lipo -thin` 会使原 Apple 签名失效，`tauri build` 在无 Apple 开发者证书时也仅保留主二进制的 `linker-signed`（会导致 `codesign --verify` 报 `code has no resources but signature indicates they must be present`）。
+  - CI 已在封装 DMG 前自动对 `Contents/Resources/` 下全部嵌套 Mach-O（Python / Git / `.dylib` / `.so`）及 `.app` Bundle 执行 `codesign --force --deep --sign -`，并强制通过 **`codesign --verify --deep --strict`**。
+- **无 Apple 公证时的浏览器下载隔离（`com.apple.quarantine`）**：
+  - 未配置付费 Apple Developer ID 证书与 Apple 公证（Notarization）时，经浏览器从 GitHub 下载的 `.dmg` 会附带 `com.apple.quarantine` 属性，Apple Silicon macOS 13–15+ 仍会提示「已损坏，无法打开」。
+  - 拖入「应用程序」后在终端执行一次解除隔离命令即可正常打开：
+    ```bash
+    xattr -cr "/Applications/Gewu WebOS.app"
+    ```
+- **正式对外免命令双击即开**：在 GitHub Secrets 配置 Apple 开发者证书与公证凭据：
   - `APPLE_CERTIFICATE`、`APPLE_CERTIFICATE_PASSWORD`、`APPLE_SIGNING_IDENTITY`
   - `APPLE_ID`、`APPLE_PASSWORD`、`APPLE_TEAM_ID`（或 App Store Connect API Key）
 - Windows 正式分发如需消除 SmartScreen 提示，需配置 EV/OV 代码签名证书（如 Azure Trusted Signing 或 DigiCert）并接入 Tauri Windows 签名配置。

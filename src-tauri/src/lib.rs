@@ -8,7 +8,7 @@ use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -114,9 +114,27 @@ struct RuntimePaths {
     ws_root: PathBuf,
 }
 
+fn strip_win_verbatim(p: PathBuf) -> PathBuf {
+    #[cfg(target_os = "windows")]
+    {
+        if let Some(s) = p.to_str() {
+            if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+                return PathBuf::from(format!(r"\\{rest}"));
+            }
+            if let Some(rest) = s.strip_prefix(r"\\?\") {
+                return PathBuf::from(rest);
+            }
+        }
+    }
+    p
+}
+
 fn find_resource(res_dir: &Path, rel: &str) -> Option<PathBuf> {
     let candidates = [res_dir.join("resources").join(rel), res_dir.join(rel)];
-    candidates.into_iter().find(|p| p.exists())
+    candidates
+        .into_iter()
+        .find(|p| p.exists())
+        .map(strip_win_verbatim)
 }
 
 fn read_stamp(path: &Path) -> Option<String> {
@@ -555,11 +573,11 @@ fn ensure_workspace_ready(res_dir: &Path, ws_dst: &Path) -> Result<(), String> {
 }
 
 fn resolve_runtime_paths(app: &tauri::App) -> Result<(PathBuf, RuntimePaths), String> {
-    let res_dir = if cfg!(debug_assertions) {
+    let res_dir = strip_win_verbatim(if cfg!(debug_assertions) {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
     } else {
         app.path().resource_dir().map_err(|e| e.to_string())?
-    };
+    });
 
     let py_dir = find_resource(&res_dir, "python")
         .ok_or_else(|| format!("missing bundled python under {}", res_dir.display()))?;
@@ -590,7 +608,7 @@ fn resolve_runtime_paths(app: &tauri::App) -> Result<(PathBuf, RuntimePaths), St
         ));
     }
 
-    let ws_root = if let Ok(explicit_ws) = std::env::var("GEWU_APP_WORKSPACE") {
+    let ws_root = strip_win_verbatim(if let Ok(explicit_ws) = std::env::var("GEWU_APP_WORKSPACE") {
         let p = PathBuf::from(explicit_ws);
         if p.join("gewu").is_file() {
             p
@@ -603,14 +621,14 @@ fn resolve_runtime_paths(app: &tauri::App) -> Result<(PathBuf, RuntimePaths), St
             .canonicalize()
             .map_err(|e| format!("cannot locate sibling ../app-01 in dev mode: {e}"))?
     } else {
-        let app_data = match std::env::var("GEWU_APP_DATA_DIR") {
+        let app_data = strip_win_verbatim(match std::env::var("GEWU_APP_DATA_DIR") {
             Ok(v) if !v.trim().is_empty() => PathBuf::from(v),
             _ => app.path().app_data_dir().map_err(|e| e.to_string())?,
-        };
+        });
         let ws_dst = app_data.join("workspace");
         ensure_workspace_ready(&res_dir, &ws_dst)?;
         ws_dst
-    };
+    });
 
     Ok((
         res_dir,
@@ -681,7 +699,7 @@ fn spawn_backend(app: &tauri::App) -> Result<Handshake, String> {
         .env_remove("TRAE_SESSION_ID")
         .env_remove("GEWU_SESSION_ID")
         .stdin(Stdio::piped())
-        .stdout(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
     if let Some(ref exec_p) = git_exec_path {
@@ -705,13 +723,32 @@ fn spawn_backend(app: &tauri::App) -> Result<Handshake, String> {
         .spawn()
         .map_err(|e| format!("failed to launch bundled gewu web backend: {e}"))?;
     let stdin = child.stdin.take();
+    let stdout = child.stdout.take();
     let stderr = child.stderr.take().ok_or("backend stderr pipe missing")?;
 
     let state = app.state::<BackendState>();
     *state.stdin.lock().unwrap_or_else(|e| e.into_inner()) = stdin;
     *state.child.lock().unwrap_or_else(|e| e.into_inner()) = Some(child);
 
+    let stdout_logs: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    if let Some(out_pipe) = stdout {
+        let out_logs_bg = Arc::clone(&stdout_logs);
+        std::thread::spawn(move || {
+            let reader = BufReader::new(out_pipe);
+            for line in reader.lines().map_while(Result::ok) {
+                if let Ok(mut buf) = out_logs_bg.lock() {
+                    if buf.len() < 40 {
+                        buf.push(line);
+                    }
+                }
+            }
+        });
+    }
+
     let (tx, rx) = mpsc::channel::<Result<Handshake, String>>();
+    let out_logs_err = Arc::clone(&stdout_logs);
+    let py_disp = paths.python_exe.display().to_string();
+    let ws_disp = paths.ws_root.display().to_string();
     std::thread::spawn(move || {
         let reader = BufReader::new(stderr);
         let mut logs: Vec<String> = Vec::new();
@@ -732,10 +769,24 @@ fn spawn_backend(app: &tauri::App) -> Result<Handshake, String> {
             // Keep draining stderr until child EOF so Python never hits BrokenPipeError/SIGPIPE.
         }
         if !sent_handshake {
-            let detail = if logs.is_empty() {
-                "后端进程未返回 listening 握手信息即退出。".to_string()
+            std::thread::sleep(Duration::from_millis(120));
+            let out_lines = out_logs_err
+                .lock()
+                .map(|v| v.clone())
+                .unwrap_or_default();
+            let mut sections: Vec<String> = Vec::new();
+            if !logs.is_empty() {
+                sections.push(format!("[stderr]\n{}", logs.join("\n")));
+            }
+            if !out_lines.is_empty() {
+                sections.push(format!("[stdout]\n{}", out_lines.join("\n")));
+            }
+            let detail = if sections.is_empty() {
+                format!(
+                    "后端进程未返回 listening 握手信息即退出。\npython: {py_disp}\nworkspace: {ws_disp}"
+                )
             } else {
-                logs.join("\n")
+                sections.join("\n\n")
             };
             let _ = tx.send(Err(detail));
         }
@@ -744,8 +795,16 @@ fn spawn_backend(app: &tauri::App) -> Result<Handshake, String> {
     match rx.recv_timeout(Duration::from_secs(20)) {
         Ok(Ok(hs)) => Ok(hs),
         Ok(Err(e)) => {
+            let exit_note = app
+                .state::<BackendState>()
+                .child
+                .lock()
+                .ok()
+                .and_then(|mut g| g.as_mut().and_then(|c| c.try_wait().ok().flatten()))
+                .map(|st| format!("\n[exit_status] {st}"))
+                .unwrap_or_default();
             app.state::<BackendState>().shutdown();
-            Err(e)
+            Err(format!("{e}{exit_note}"))
         }
         Err(_) => {
             app.state::<BackendState>().shutdown();
