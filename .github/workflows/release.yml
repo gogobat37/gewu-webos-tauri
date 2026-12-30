@@ -125,7 +125,7 @@ jobs:
         if: matrix.name != 'macos-aarch64'
         shell: python
         run: |
-          import http.cookiejar, json, os, pathlib, subprocess, tempfile, time, urllib.request, zipfile
+          import http.cookiejar, json, os, pathlib, subprocess, tempfile, threading, time, urllib.request, zipfile
 
           res = pathlib.Path("src-tauri/resources").resolve()
           is_win = os.name == "nt"
@@ -157,33 +157,43 @@ jobs:
                   encoding="utf-8",
                   errors="replace",
               )
-              try:
-                  hs = None
-                  stderr_lines = []
-                  deadline = time.monotonic() + 25.0
-                  while time.monotonic() < deadline:
-                      line = proc.stderr.readline()
-                      if not line:
-                          if proc.poll() is not None:
-                              break
-                          time.sleep(0.05)
-                          continue
-                      line_s = line.strip()
-                      stderr_lines.append(line_s)
-                      try:
-                          obj = json.loads(line_s)
-                          if isinstance(obj, dict) and obj.get("event") == "listening":
-                              hs = obj
-                              break
-                      except json.JSONDecodeError:
-                          pass
+              hs_box = {"hs": None}
+              hs_evt = threading.Event()
+              stderr_lines = []
+              stdout_lines = []
 
+              def _drain_stderr():
+                  for line in proc.stderr:
+                      s = line.strip()
+                      if len(stderr_lines) < 80:
+                          stderr_lines.append(s)
+                      if not hs_evt.is_set():
+                          try:
+                              obj = json.loads(s)
+                              if isinstance(obj, dict) and obj.get("event") == "listening":
+                                  hs_box["hs"] = obj
+                                  hs_evt.set()
+                          except json.JSONDecodeError:
+                              pass
+                  hs_evt.set()
+
+              def _drain_stdout():
+                  for line in proc.stdout:
+                      if len(stdout_lines) < 80:
+                          stdout_lines.append(line.strip())
+
+              threading.Thread(target=_drain_stderr, daemon=True).start()
+              threading.Thread(target=_drain_stdout, daemon=True).start()
+
+              try:
+                  hs_evt.wait(timeout=25.0)
+                  hs = hs_box["hs"]
                   if hs is None:
                       proc.kill()
-                      out, err = proc.communicate(timeout=5)
+                      proc.wait(timeout=5)
                       raise SystemExit(
                           f"Backend failed handshake (rc={proc.returncode}).\n"
-                          f"[stderr]\n{chr(10).join(stderr_lines)}\n{err}\n[stdout]\n{out}"
+                          f"[stderr]\n{chr(10).join(stderr_lines)}\n[stdout]\n{chr(10).join(stdout_lines)}"
                       )
 
                   url = hs["url"]
