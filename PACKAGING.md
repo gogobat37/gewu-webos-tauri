@@ -1,6 +1,11 @@
 # 格物域（Gewu Zone）桌面端（Tauri v2 macOS）打包指南与注意事项
 
-本文档记录 `app-01-tauri` 将源工作空间 `../app-01` 打包为独立 macOS 桌面应用（`.app` / `.dmg`）的标准流程、关键机制与避坑注意事项。
+> **完整多平台构建文档（macOS / Windows / Linux x64 & ARM64 + GitHub Actions）请查看 [`docs/`](docs/README.md)**：
+> - [多平台构建方法与发布流程](docs/build-and-release.md)
+> - [构建脚本与命令使用说明](docs/scripts-reference.md)
+> - [跨平台注意事项与避坑清单](docs/troubleshooting-and-notes.md)
+
+本文档保留 `app-01-tauri` 将源工作空间 `../app-01` 打包为独立 macOS 桌面应用（`.app` / `.dmg`）的速查流程、关键机制与历史构建记录。
 
 ---
 
