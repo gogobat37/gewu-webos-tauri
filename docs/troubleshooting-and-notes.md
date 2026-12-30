@@ -49,6 +49,9 @@
 ### 2.1 Windows 兼容与启动排查要点（已在 `lib.rs` 与 `gewu_daemon.py` 适配）
 - **禁止顶层无保护 Unix 专属导入**：`GewuSpace/services/gewu_daemon.py` 在 `ApprovalConsoleServer.__init__` 阶段即被加载，必须对 `fcntl` 做可选导入并在 `os.name == "nt"` 时改用 `msvcrt.locking`，同时保护 `os.getuid()` / `os.getgid()`，否则 Windows 启动 `gewu web --desktop` 会直接抛出 `ModuleNotFoundError`。
 - **Windows `stdin` 同步管道死锁防护**：桌面端通过 `--exit-on-stdin-eof` 监听父进程关闭 `stdin`。在 Windows 上若守护线程直接阻塞在 `sys.stdin.buffer.read(1)`，工作线程调用 `subprocess.run`（未传 `stdin=DEVNULL`）时会与同步匿名管道句柄锁产生内核死锁导致 `/api/domains/overview` 永久卡死。`GewuWeb/gewu_web.py` 已改用非阻塞 `PeekNamedPipe` 轮询检测管道断开，同时 `web_approvals.py` 与 `gewu_daemon.py` 全部显式传入 `stdin=subprocess.DEVNULL` 与 `CREATE_NO_WINDOW`。
+- **Windows 副驾 CLI（`.cmd` 包装脚本）`输入行太长。` 与 GBK 乱码防护**：
+  - Windows 上通过 npm 或桌面安装包提供的 `dsh.cmd` / `codex.cmd` / `openclaw.cmd` 等 `.cmd` 脚本经 `cmd.exe` 执行时，存在 8191 字节命令行长度上限、多行换行与 `< >` 尖括号被 shell 破坏的问题，且中文 Windows 下 `cmd.exe` 会以 GBK（CP936）输出 `输入行太长。`（按 UTF-8 解码即显示为 `̫`）。
+  - `GewuSpace/services/harness_cli_drivers.py` 已在 Windows 上自动解包 `.cmd`/`.bat` 包装脚本，直接通过 `CreateProcessW` 拉起底层原生 `.exe`（如 `node.exe <cli.js>` 或 `ELECTRON_RUN_AS_NODE=1` 主程序，彻底绕过 `cmd.exe` 且避免黑框闪烁），并将 CLI 输出解码升级为「严格 UTF-8 优先，失败自动回退本机编码（GB18030/CP936）」。
 - **剥离 Windows `\\?\` verbatim 路径前缀**：Tauri v2 在 Windows 上 `resource_dir()` / `app_data_dir()` 可能返回 `\\?\C:\...` 前缀路径，`lib.rs` 已通过 `strip_win_verbatim()` 统一剥离，避免 `PATH` 拼接与子进程解析异常。
 - **同时捕获 `stdout` 与 `stderr`**：`gewu` 网关的 `_guard_error` JSON 输出到 `stdout`，`lib.rs` 已同时管道收集 `stdout`、`stderr` 与进程退出码，并在启动失败弹窗中展示完整诊断信息。
 - **`PATH` 拼接**：必须使用 `std::env::join_paths`（Windows 为 `;`，Unix 为 `:`），不能硬编码 `:`；并保留 `SystemRoot\System32` 及宿主 `PATH` 尾部，确保系统 DLL 与外部 CLI 正常解析。
