@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>格物 WebOS</title>
+  <style>
+    :root { color-scheme: light dark; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+      background: #f8fafc;
+      color: #1e293b;
+    }
+    @media (prefers-color-scheme: dark) {
+      body { background: #0f172a; color: #e2e8f0; }
+      .card { background: #1e293b; border-color: #334155; }
+      .sub { color: #94a3b8; }
+      .err { background: #450a0a; border-color: #7f1d1d; color: #fecaca; }
+    }
+    .card {
+      width: min(460px, 90vw);
+      padding: 28px 32px;
+      border-radius: 14px;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      box-shadow: 0 10px 30px rgba(15, 23, 42, 0.08);
+      text-align: center;
+    }
+    .brand {
+      width: 48px;
+      height: 48px;
+      margin: 0 auto 14px;
+      border-radius: 12px;
+      background: #111827;
+      color: #ffffff;
+      display: grid;
+      place-items: center;
+      font-size: 22px;
+      font-weight: 700;
+    }
+    h1 { margin: 0 0 8px; font-size: 18px; font-weight: 600; }
+    .sub { margin: 0; font-size: 13px; color: #64748b; line-height: 1.5; }
+    .spinner {
+      width: 24px;
+      height: 24px;
+      margin: 18px auto 0;
+      border: 2.5px solid #cbd5e1;
+      border-top-color: #111827;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .err {
+      display: none;
+      margin-top: 16px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid #fecaca;
+      background: #fef2f2;
+      color: #991b1b;
+      font-size: 12px;
+      text-align: left;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="brand">格</div>
+    <h1>格物 WebOS</h1>
+    <p id="status" class="sub">正在初始化本地工作空间并启动内核服务...</p>
+    <div id="spinner" class="spinner"></div>
+    <pre id="error" class="err"></pre>
+  </div>
+  <script>
+    window.__setBootStatus = function (msg) {
+      var el = document.getElementById('status');
+      if (el) el.textContent = msg;
+    };
+    window.__setBootError = function (msg) {
+      var sp = document.getElementById('spinner');
+      var st = document.getElementById('status');
+      var err = document.getElementById('error');
+      if (sp) sp.style.display = 'none';
+      if (st) st.textContent = '启动失败';
+      if (err) {
+        err.style.display = 'block';
+        err.textContent = msg;
+      }
+    };
+  </script>
+</body>
+</html>

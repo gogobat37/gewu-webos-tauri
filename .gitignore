@@ -1,0 +1,18 @@
+# Dependencies & caches
+node_modules/
+build-cache/
+
+# Rust & Tauri build outputs
+src-tauri/target/
+src-tauri/gen/
+
+# Dynamically staged workspace & platform runtimes (fetched per target in CI)
+src-tauri/resources/workspace.zip
+src-tauri/resources/workspace-stamp.json
+src-tauri/resources/python/
+src-tauri/resources/git/
+
+# OS & editor artifacts
+.DS_Store
+Thumbs.db
+*.log
