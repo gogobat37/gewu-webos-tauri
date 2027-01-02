@@ -38,30 +38,38 @@ jobs:
             platform: macos-15-intel
             target: aarch64-apple-darwin
             bundles: app
-            dmg_arch: aarch64
+            pkg_os: macos
+            pkg_arch: arm64
           - name: macos-x86_64
             platform: macos-15-intel
             target: x86_64-apple-darwin
             bundles: app
-            dmg_arch: x64
+            pkg_os: macos
+            pkg_arch: x64
           - name: windows-x86_64
             platform: windows-latest
             target: x86_64-pc-windows-msvc
             bundles: nsis
+            pkg_os: win
+            pkg_arch: x64
           - name: windows-aarch64
             platform: windows-11-arm
             target: aarch64-pc-windows-msvc
             bundles: nsis
+            pkg_os: win
+            pkg_arch: arm64
           - name: linux-x86_64
             platform: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
             bundles: deb
-            linux_arch: amd64
+            pkg_os: linux
+            pkg_arch: x64
           - name: linux-aarch64
             platform: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
             bundles: deb
-            linux_arch: arm64
+            pkg_os: linux
+            pkg_arch: arm64
 
     steps:
       - name: Checkout Tauri shell repo
@@ -244,7 +252,7 @@ jobs:
         run: |
           import pathlib, subprocess
 
-          app_path = pathlib.Path("src-tauri/target") / "${{ matrix.target }}" / "release/bundle/macos/Gewu WebOS.app"
+          app_path = pathlib.Path("src-tauri/target") / "${{ matrix.target }}" / "release/bundle/macos/格物域.app"
           res_root = app_path / "Contents/Resources"
           macho_magics = {
               b"\xfe\xed\xfa\xce", b"\xce\xfa\xed\xfe",
@@ -285,16 +293,16 @@ jobs:
         run: |
           set -euo pipefail
           PKG_VER=$(node -p "require('./package.json').version")
-          APP_PATH="src-tauri/target/${{ matrix.target }}/release/bundle/macos/Gewu WebOS.app"
+          APP_PATH="src-tauri/target/${{ matrix.target }}/release/bundle/macos/格物域.app"
           DMG_DIR="src-tauri/target/${{ matrix.target }}/release/bundle/dmg"
-          DMG_OUT="${DMG_DIR}/Gewu WebOS_${PKG_VER}_${{ matrix.dmg_arch }}.dmg"
+          DMG_OUT="${DMG_DIR}/GewuZone_${PKG_VER}_macos_${{ matrix.pkg_arch }}.dmg"
           rm -rf dmg-stage "$DMG_DIR"
           mkdir -p dmg-stage "$DMG_DIR"
           cp -R "$APP_PATH" dmg-stage/
           ln -s /Applications dmg-stage/Applications
           for attempt in 1 2 3 4; do
             if hdiutil create \
-              -volname "Gewu WebOS" \
+              -volname "格物域" \
               -srcfolder dmg-stage \
               -ov \
               -format UDZO \
@@ -317,10 +325,10 @@ jobs:
         run: |
           set -euo pipefail
           PKG_VER=$(node -p "require('./package.json').version")
-          SH_OUT="dist-artifacts/Gewu.WebOS_${PKG_VER}_${{ matrix.linux_arch }}.sh"
+          SH_OUT="dist-artifacts/GewuZone_${PKG_VER}_linux_${{ matrix.pkg_arch }}.sh"
           mkdir -p dist-artifacts
           python scripts/build_linux_headless_sh.py \
-            --arch "${{ matrix.linux_arch }}" \
+            --arch "${{ matrix.pkg_arch }}" \
             --version "$PKG_VER" \
             --output "$SH_OUT"
           ls -lh "$SH_OUT"
@@ -340,25 +348,28 @@ jobs:
       - name: Collect release installers
         shell: python
         run: |
-          import pathlib, shutil
+          import json, pathlib, shutil
 
+          pkg_ver = str(json.loads(pathlib.Path("package.json").read_text("utf-8"))["version"])
           target = "${{ matrix.target }}"
+          pkg_os = "${{ matrix.pkg_os }}"
+          pkg_arch = "${{ matrix.pkg_arch }}"
           bundle_root = pathlib.Path("src-tauri/target") / target / "release" / "bundle"
           out_dir = pathlib.Path("dist-artifacts")
           out_dir.mkdir(parents=True, exist_ok=True)
 
-          patterns = [
-              "dmg/*.dmg",
-              "nsis/*.exe",
-              "deb/*.deb",
+          mapping = [
+              ("dmg/*.dmg", f"GewuZone_{pkg_ver}_{pkg_os}_{pkg_arch}.dmg"),
+              ("nsis/*.exe", f"GewuZone_{pkg_ver}_{pkg_os}_{pkg_arch}.exe"),
+              ("deb/*.deb", f"GewuZone_{pkg_ver}_{pkg_os}_{pkg_arch}.deb"),
           ]
           copied = [fp.name for fp in sorted(out_dir.glob("*.sh")) if fp.is_file()]
-          for pat in patterns:
-              for fp in sorted(bundle_root.glob(pat)):
-                  if fp.is_file():
-                      dst = out_dir / fp.name
-                      shutil.copy2(fp, dst)
-                      copied.append(dst.name)
+          for pat, canonical_name in mapping:
+              matches = [fp for fp in sorted(bundle_root.glob(pat)) if fp.is_file()]
+              if matches:
+                  dst = out_dir / canonical_name
+                  shutil.copy2(matches[0], dst)
+                  copied.append(dst.name)
 
           if not copied:
               raise SystemExit(f"No installer artifacts found under {bundle_root}")
@@ -410,7 +421,7 @@ jobs:
           if [[ "${{ github.event_name }}" == "push" ]]; then
             TAG="${GITHUB_REF_NAME}"
             DRAFT_FLAG=""
-            TITLE="Gewu WebOS ${TAG}"
+            TITLE="格物域 GewuZone ${TAG}"
           else
             if [[ -n "${{ inputs.release_tag }}" ]]; then
               TAG="${{ inputs.release_tag }}"
@@ -422,23 +433,25 @@ jobs:
             else
               DRAFT_FLAG=""
             fi
-            TITLE="Gewu WebOS ${TAG}"
+            TITLE="格物域 GewuZone ${TAG}"
           fi
 
-          NOTES="Multi-platform Tauri v2 build for Gewu WebOS (${PKG_VER}).
+          NOTES="格物域（GewuZone）${PKG_VER} 全平台安装包（Tauri v2 + 离线内置 Python 3.12 & Git）。
+
+          安装后应用名 / 桌面快捷方式：**格物域**（程序安装目录：\`gewuzone\`）。
 
           Included targets (8 packages + SHA256SUMS.txt):
-          - **macOS**: \`Gewu.WebOS_${PKG_VER}_aarch64.dmg\` (Apple Silicon) · \`Gewu.WebOS_${PKG_VER}_x64.dmg\` (Intel)
-          - **Windows**: \`Gewu.WebOS_${PKG_VER}_x64-setup.exe\` · \`Gewu.WebOS_${PKG_VER}_arm64-setup.exe\`
-          - **Linux Desktop (.deb)**: \`Gewu.WebOS_${PKG_VER}_amd64.deb\` · \`Gewu.WebOS_${PKG_VER}_arm64.deb\`
-          - **Linux Headless Server (.sh)**: \`Gewu.WebOS_${PKG_VER}_amd64.sh\` · \`Gewu.WebOS_${PKG_VER}_arm64.sh\`
+          - **macOS**：\`GewuZone_${PKG_VER}_macos_arm64.dmg\`（Apple Silicon）· \`GewuZone_${PKG_VER}_macos_x64.dmg\`（Intel）
+          - **Windows**：\`GewuZone_${PKG_VER}_win_x64.exe\` · \`GewuZone_${PKG_VER}_win_arm64.exe\`
+          - **Linux 桌面（.deb）**：\`GewuZone_${PKG_VER}_linux_x64.deb\` · \`GewuZone_${PKG_VER}_linux_arm64.deb\`
+          - **Linux 无桌面（.sh）**：\`GewuZone_${PKG_VER}_linux_x64.sh\` · \`GewuZone_${PKG_VER}_linux_arm64.sh\`
 
           Source workspace: \`gogobat37/GewuZone@${{ inputs.source_ref || 'main' }}\`
 
-          > **无图形界面 Linux（.sh 一键安装并后台启动，自动生成启停脚本）**：
+          > **无图形界面 Linux（.sh 一键安装至 \`~/.local/share/gewuzone\` 并后台启动，自动生成启停脚本）**：
           > \`\`\`bash
-          > curl -fLO https://github.com/gogobat37/gewu-webos-tauri/releases/download/${TAG}/Gewu.WebOS_${PKG_VER}_arm64.sh
-          > bash Gewu.WebOS_${PKG_VER}_arm64.sh --port 18760
+          > curl -fLO https://github.com/gogobat37/gewu-webos-tauri/releases/download/${TAG}/GewuZone_${PKG_VER}_linux_arm64.sh
+          > bash GewuZone_${PKG_VER}_linux_arm64.sh --port 18760
           > # 首次安装后会自动在当前目录生成快捷脚本（内置端口 18760 与清晰中文反显提示）：
           > #   bash start_gewu.sh    # 后台启动
           > #   bash stop_gewu.sh     # 停止后台服务
@@ -450,18 +463,25 @@ jobs:
           > 通过 \`curl\` 下载不附带浏览器隔离属性（\`com.apple.quarantine\`），安装后可直接双击打开：
           > \`\`\`bash
           > # Apple Silicon (M 系列芯片)：
-          > curl -fL \"https://github.com/gogobat37/gewu-webos-tauri/releases/download/${TAG}/Gewu.WebOS_${PKG_VER}_aarch64.dmg\" -o /tmp/GewuWebOS.dmg && hdiutil attach /tmp/GewuWebOS.dmg -nobrowse -mountpoint /tmp/gewu-mnt && rm -rf \"/Applications/Gewu WebOS.app\" && cp -R \"/tmp/gewu-mnt/Gewu WebOS.app\" /Applications/ && hdiutil detach /tmp/gewu-mnt && rm -f /tmp/GewuWebOS.dmg && open \"/Applications/Gewu WebOS.app\"
+          > curl -fL \"https://github.com/gogobat37/gewu-webos-tauri/releases/download/${TAG}/GewuZone_${PKG_VER}_macos_arm64.dmg\" -o /tmp/GewuZone.dmg && hdiutil attach /tmp/GewuZone.dmg -nobrowse -mountpoint /tmp/gewu-mnt && rm -rf \"/Applications/格物域.app\" && cp -R \"/tmp/gewu-mnt/格物域.app\" /Applications/ && hdiutil detach /tmp/gewu-mnt && rm -f /tmp/GewuZone.dmg && open \"/Applications/格物域.app\"
           >
-          > # Intel 芯片：将上方文件名中的 aarch64.dmg 改为 x64.dmg 即可
+          > # Intel 芯片：将上方文件名中的 macos_arm64.dmg 改为 macos_x64.dmg 即可
           > \`\`\`
           >
           > 若通过浏览器手动下载 DMG 并拖入「应用程序」后提示「已损坏，无法打开」，在终端执行一次以下命令解除隔离即可：
           > \`\`\`bash
-          > xattr -cr \"/Applications/Gewu WebOS.app\"
+          > xattr -cr \"/Applications/格物域.app\"
           > \`\`\`"
 
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release-files/* --clobber
+            EXISTING_ASSETS=$(gh release view "$TAG" --json assets --jq '.assets[].name')
+            for asset in $EXISTING_ASSETS; do
+              if [[ ! -f "release-files/$asset" ]]; then
+                echo "Deleting stale release asset: $asset"
+                gh release delete-asset "$TAG" "$asset" --yes || true
+              fi
+            done
             gh release edit "$TAG" --title "$TITLE" --notes "$NOTES"
           else
             gh release create "$TAG" release-files/* \

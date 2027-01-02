@@ -819,7 +819,7 @@ fn spawn_backend(app: &tauri::App) -> Result<Handshake, String> {
 
 fn open_error_window(app: &tauri::App, err_msg: String) -> tauri::Result<()> {
     let win = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-        .title("格物 WebOS")
+        .title("格物域")
         .inner_size(900.0, 620.0)
         .center()
         .on_page_load(move |w, payload| {
@@ -848,13 +848,13 @@ pub fn run() {
         .setup(|app| {
             // System tray residency: closing the main window hides it to tray so background & scheduled tasks keep running.
             if let (Ok(show_i), Ok(quit_i)) = (
-                MenuItem::with_id(app, "show", "显示格物 WebOS", true, None::<&str>),
+                MenuItem::with_id(app, "show", "显示格物域", true, None::<&str>),
                 MenuItem::with_id(app, "quit", "完全退出（停止后台任务）", true, None::<&str>),
             ) {
                 if let Ok(menu) = Menu::with_items(app, &[&show_i, &quit_i]) {
                     let mut tb = TrayIconBuilder::new()
                         .menu(&menu)
-                        .tooltip("格物 WebOS（后台任务运行中）")
+                        .tooltip("格物域（后台任务运行中）")
                         .show_menu_on_left_click(false)
                         .on_menu_event(|app_h, ev| match ev.id.as_ref() {
                             "show" => {
@@ -918,7 +918,7 @@ pub fn run() {
                         "main",
                         WebviewUrl::External(target_url),
                     )
-                    .title("格物 WebOS")
+                    .title("格物域")
                     .inner_size(1400.0, 900.0)
                     .min_inner_size(1024.0, 680.0)
                     .center()

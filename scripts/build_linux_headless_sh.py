@@ -21,24 +21,24 @@ set -euo pipefail
 
 GEWU_VERSION="__VERSION__"
 EXPECTED_ARCH="__ARCH__"
-PREFIX="${GEWU_HOME:-$HOME/.local/share/gewu-webos}"
+PREFIX="${GEWU_HOME:-$HOME/.local/share/gewuzone}"
 PORT="${GEWU_PORT:-18760}"
 SCRIPTS_DIR=""
 MODE="start"
 
 usage() {
   cat <<'EOF'
-Gewu WebOS Headless Linux Installer & Launcher (v__VERSION__, __ARCH__)
+格物域 (GewuZone) Headless Linux Installer & Launcher (v__VERSION__, __ARCH__)
 
 Usage:
-  bash Gewu.WebOS___VERSION_____ARCH__.sh [options]
+  bash GewuZone___VERSION___linux___ARCH__.sh [options]
 
 Options:
-  --prefix <dir>       Install directory (default: ~/.local/share/gewu-webos)
+  --prefix <dir>       Install directory (default: ~/.local/share/gewuzone)
   --port <port>        Loopback HTTP port (default: 18760; 0 = random free port)
   --scripts-dir <dir>  Directory to place start_gewu.sh / stop_gewu.sh / restart_gewu.sh
                        (default: current working directory if writable, else <prefix>)
-  --foreground         Run WebOS server in foreground after install/upgrade
+  --foreground         Run server in foreground after install/upgrade
   --install-only       Install/upgrade files without starting the server
   -h, --help           Show this help
 
@@ -79,9 +79,9 @@ done
 
 HOST_UNAME="$(uname -m)"
 case "$EXPECTED_ARCH" in
-  amd64)
+  x64|amd64)
     if [[ "$HOST_UNAME" != "x86_64" && "$HOST_UNAME" != "amd64" ]]; then
-      echo "[error] Architecture mismatch: this bundle is for amd64 (x86_64), host is $HOST_UNAME" >&2
+      echo "[error] Architecture mismatch: this bundle is for x64 (x86_64), host is $HOST_UNAME" >&2
       exit 1
     fi
     ;;
@@ -246,7 +246,7 @@ detect_host_ip() {
 
 print_access_info() {
   local url="\$1"
-  local title="\${2:-格物 WebOS 后台服务运行中}"
+  local title="\${2:-格物域 (GewuZone) 后台服务运行中}"
   local pid="\$(cat "\$PID_FILE" 2>/dev/null || echo "-")"
   local port
   port="\$(echo "\$url" | sed -n 's#.*127\.0\.0\.1:\([0-9]*\).*#\1#p')"
@@ -288,9 +288,9 @@ cmd_start() {
 
   if is_running; then
     if [[ -f "\$URL_FILE" ]]; then
-      print_access_info "\$(cat "\$URL_FILE")" "格物 WebOS 已在后台运行（无需重复启动）"
+      print_access_info "\$(cat "\$URL_FILE")" "格物域 (GewuZone) 已在后台运行（无需重复启动）"
     else
-      echo "[格物 WebOS] 服务已在后台运行（PID \$(cat "\$PID_FILE")）。"
+      echo "[格物域] 服务已在后台运行（PID \$(cat "\$PID_FILE")）。"
     fi
     return 0
   fi
@@ -307,7 +307,7 @@ cmd_start() {
   local url=""
   for _ in \$(seq 1 120); do
     if ! kill -0 "\$pid" 2>/dev/null; then
-      echo "[错误] 格物 WebOS 后台进程异常退出，请查看日志（\$LOG_FILE）：" >&2
+      echo "[错误] 格物域后台进程异常退出，请查看日志（\$LOG_FILE）：" >&2
       cat "\$LOG_FILE" >&2
       rm -f "\$PID_FILE"
       return 1
@@ -343,7 +343,7 @@ for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
   printf '%s\n' "\$actual_port" > "\$PORT_FILE"
   printf '%s\n' "\$url" > "\$URL_FILE"
   chmod 600 "\$URL_FILE" 2>/dev/null || true
-  print_access_info "\$url" "格物 WebOS 后台启动成功"
+  print_access_info "\$url" "格物域 (GewuZone) 后台启动成功"
 }
 
 cmd_run() {
@@ -364,8 +364,8 @@ cmd_stop() {
   last_port="\$(cat "\$PORT_FILE" 2>/dev/null || echo "\$DEFAULT_PORT")"
   if ! is_running; then
     rm -f "\$PID_FILE"
-    echo "[格物 WebOS] 当前未检测到运行中的后台服务（默认端口: \${last_port}）。"
-    echo "             如需启动请执行：bash \${SCRIPTS_DIR}/start_gewu.sh"
+    echo "[格物域] 当前未检测到运行中的后台服务（默认端口: \${last_port}）。"
+    echo "         如需启动请执行：bash \${SCRIPTS_DIR}/start_gewu.sh"
     return 0
   fi
   local pid
@@ -378,7 +378,7 @@ cmd_stop() {
   kill -9 "\$pid" 2>/dev/null || true
   rm -f "\$PID_FILE"
   echo "================================================================"
-  echo "  [格物 WebOS 后台服务已停止]"
+  echo "  [格物域 (GewuZone) 后台服务已停止]"
   echo "----------------------------------------------------------------"
   echo "  原进程 PID : \${pid}"
   echo "  原监听端口 : \${last_port}"
@@ -389,10 +389,10 @@ cmd_stop() {
 cmd_status() {
   if is_running; then
     echo "Status: RUNNING (PID \$(cat "\$PID_FILE"))"
-    [[ -f "\$URL_FILE" ]] && print_access_info "\$(cat "\$URL_FILE")" "格物 WebOS 运行状态"
+    [[ -f "\$URL_FILE" ]] && print_access_info "\$(cat "\$URL_FILE")" "格物域 (GewuZone) 运行状态"
   else
     echo "Status: STOPPED"
-    echo "[格物 WebOS] 当前未运行。启动请执行：bash \${SCRIPTS_DIR}/start_gewu.sh"
+    echo "[格物域] 当前未运行。启动请执行：bash \${SCRIPTS_DIR}/start_gewu.sh"
     return 1
   fi
 }
@@ -401,7 +401,7 @@ cmd_logs() {
   if [[ -f "\$LOG_FILE" ]]; then
     tail -n 100 -f "\$LOG_FILE"
   else
-    echo "[格物 WebOS] 暂无日志文件：\$LOG_FILE"
+    echo "[格物域] 暂无日志文件：\$LOG_FILE"
   fi
 }
 
@@ -426,7 +426,7 @@ cat > "$BIN_DIR/start_gewu.sh" <<EOF
 set -euo pipefail
 
 # ================================================================
-# 格物 WebOS 无桌面版 · 后台启动脚本
+# 格物域 (GewuZone) 无桌面版 · 后台启动脚本
 # 修改下方 PORT 可更改默认监听端口；也可通过 --port <端口> 临时覆盖
 # 用法：bash start_gewu.sh [--port ${PORT}]
 # ================================================================
@@ -449,17 +449,17 @@ done
 
 if [[ ! -x "\$SERVER_BIN" ]]; then
   SCRIPT_HOME="\$(cd "\$(dirname "\$0")" && pwd)"
-  INSTALLER="\$(find "\$SCRIPT_HOME" -maxdepth 1 -type f -name 'Gewu.WebOS_*.sh' | head -n 1 || true)"
+  INSTALLER="\$(find "\$SCRIPT_HOME" -maxdepth 1 -type f -name 'GewuZone_*_linux_*.sh' | head -n 1 || true)"
   if [[ -n "\$INSTALLER" ]]; then
-    echo ">>> [格物 WebOS] 首次运行，正在通过 \$(basename "\$INSTALLER") 自动安装并在端口 \${PORT} 后台启动..."
+    echo ">>> [格物域] 首次运行，正在通过 \$(basename "\$INSTALLER") 自动安装并在端口 \${PORT} 后台启动..."
     exec bash "\$INSTALLER" --prefix "\$PREFIX" --scripts-dir "\$SCRIPT_HOME" --port "\$PORT"
   fi
-  echo "[错误] 未找到已安装的格物 WebOS 服务程序：\$SERVER_BIN" >&2
-  echo "       请先执行安装包：bash Gewu.WebOS_${GEWU_VERSION}_${EXPECTED_ARCH}.sh --port \${PORT}" >&2
+  echo "[错误] 未找到已安装的格物域服务程序：\$SERVER_BIN" >&2
+  echo "       请先执行安装包：bash GewuZone_${GEWU_VERSION}_linux_${EXPECTED_ARCH}.sh --port \${PORT}" >&2
   exit 1
 fi
 
-echo ">>> [格物 WebOS] 正在后台启动服务（端口: \${PORT}，安装目录: \${PREFIX}）..."
+echo ">>> [格物域] 正在后台启动服务（端口: \${PORT}，安装目录: \${PREFIX}）..."
 exec "\$SERVER_BIN" start --port "\$PORT"
 EOF
 chmod 0755 "$BIN_DIR/start_gewu.sh"
@@ -469,7 +469,7 @@ cat > "$BIN_DIR/stop_gewu.sh" <<EOF
 set -euo pipefail
 
 # ================================================================
-# 格物 WebOS 无桌面版 · 停止后台服务脚本
+# 格物域 (GewuZone) 无桌面版 · 停止后台服务脚本
 # 用法：bash stop_gewu.sh
 # ================================================================
 PORT="\${GEWU_PORT:-${PORT}}"
@@ -477,11 +477,11 @@ PREFIX="${PREFIX}"
 SERVER_BIN="\$PREFIX/bin/gewu-webos-server"
 
 if [[ ! -x "\$SERVER_BIN" ]]; then
-  echo "[提示] 未检测到已安装的格物 WebOS 服务程序（\$SERVER_BIN），无需停止。"
+  echo "[提示] 未检测到已安装的格物域服务程序（\$SERVER_BIN），无需停止。"
   exit 0
 fi
 
-echo ">>> [格物 WebOS] 正在停止后台服务（配置端口: \${PORT}）..."
+echo ">>> [格物域] 正在停止后台服务（配置端口: \${PORT}）..."
 exec "\$SERVER_BIN" stop
 EOF
 chmod 0755 "$BIN_DIR/stop_gewu.sh"
@@ -491,7 +491,7 @@ cat > "$BIN_DIR/restart_gewu.sh" <<EOF
 set -euo pipefail
 
 # ================================================================
-# 格物 WebOS 无桌面版 · 后台重启脚本
+# 格物域 (GewuZone) 无桌面版 · 后台重启脚本
 # 修改下方 PORT 可更改默认监听端口；也可通过 --port <端口> 临时覆盖
 # 用法：bash restart_gewu.sh [--port ${PORT}]
 # ================================================================
@@ -513,12 +513,12 @@ while [[ \$# -gt 0 ]]; do
 done
 
 if [[ ! -x "\$SERVER_BIN" ]]; then
-  echo "[错误] 未找到已安装的格物 WebOS 服务程序：\$SERVER_BIN" >&2
-  echo "       请先执行安装包：bash Gewu.WebOS_${GEWU_VERSION}_${EXPECTED_ARCH}.sh --port \${PORT}" >&2
+  echo "[错误] 未找到已安装的格物域服务程序：\$SERVER_BIN" >&2
+  echo "       请先执行安装包：bash GewuZone_${GEWU_VERSION}_linux_${EXPECTED_ARCH}.sh --port \${PORT}" >&2
   exit 1
 fi
 
-echo ">>> [格物 WebOS] 正在后台重启服务（端口: \${PORT}，安装目录: \${PREFIX}）..."
+echo ">>> [格物域] 正在后台重启服务（端口: \${PORT}，安装目录: \${PREFIX}）..."
 exec "\$SERVER_BIN" restart --port "\$PORT"
 EOF
 chmod 0755 "$BIN_DIR/restart_gewu.sh"
@@ -541,7 +541,7 @@ echo "      已生成快捷启停脚本到：$SCRIPTS_DIR/{start_gewu.sh,stop_ge
 case "$MODE" in
   install-only)
     echo "================================================================"
-    echo "  [格物 WebOS v${GEWU_VERSION} (${EXPECTED_ARCH}) 安装完成]"
+    echo "  [格物域 (GewuZone) v${GEWU_VERSION} (${EXPECTED_ARCH}) 安装完成]"
     echo "----------------------------------------------------------------"
     echo "  安装目录 : $PREFIX"
     echo "  默认端口 : $PORT"
@@ -606,17 +606,18 @@ def build_bundle(proj_root: Path, arch: str, version: str, out_path: Path) -> No
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Build self-extracting headless Linux .sh WebOS bundle.")
-    parser.add_argument("--arch", required=True, choices=["amd64", "arm64"])
+    parser.add_argument("--arch", required=True, choices=["x64", "amd64", "arm64"])
     parser.add_argument("--version", default="")
     parser.add_argument("--output", required=True)
     args = parser.parse_args()
+    norm_arch = "x64" if args.arch == "amd64" else args.arch
 
     proj_root = Path(__file__).resolve().parents[1]
     ver = args.version.strip()
     if not ver:
         ver = str(json.loads((proj_root / "package.json").read_text("utf-8"))["version"])
 
-    build_bundle(proj_root, args.arch, ver, Path(args.output))
+    build_bundle(proj_root, norm_arch, ver, Path(args.output))
     return 0
 
 
