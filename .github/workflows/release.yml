@@ -446,14 +446,23 @@ jobs:
           > # 在本机终端执行输出提示中的 ssh -N -L 18760:127.0.0.1:18760 ... 并在浏览器打开打印的登录地址
           > \`\`\`
 
-          > **macOS 首次打开提示（未配置 Apple 公证证书时）**：
-          > 浏览器下载的 DMG 会附带系统隔离属性（\`com.apple.quarantine\`），拖入「应用程序」后如提示「已损坏，无法打开」，在终端执行一次以下命令解除隔离即可正常打开：
+          > **macOS 推荐安装方式（终端一行命令，免「已损坏」拦截提示）**：
+          > 通过 \`curl\` 下载不附带浏览器隔离属性（\`com.apple.quarantine\`），安装后可直接双击打开：
+          > \`\`\`bash
+          > # Apple Silicon (M 系列芯片)：
+          > curl -fL \"https://github.com/gogobat37/gewu-webos-tauri/releases/download/${TAG}/Gewu.WebOS_${PKG_VER}_aarch64.dmg\" -o /tmp/GewuWebOS.dmg && hdiutil attach /tmp/GewuWebOS.dmg -nobrowse -mountpoint /tmp/gewu-mnt && rm -rf \"/Applications/Gewu WebOS.app\" && cp -R \"/tmp/gewu-mnt/Gewu WebOS.app\" /Applications/ && hdiutil detach /tmp/gewu-mnt && rm -f /tmp/GewuWebOS.dmg && open \"/Applications/Gewu WebOS.app\"
+          >
+          > # Intel 芯片：将上方文件名中的 aarch64.dmg 改为 x64.dmg 即可
+          > \`\`\`
+          >
+          > 若通过浏览器手动下载 DMG 并拖入「应用程序」后提示「已损坏，无法打开」，在终端执行一次以下命令解除隔离即可：
           > \`\`\`bash
           > xattr -cr \"/Applications/Gewu WebOS.app\"
           > \`\`\`"
 
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release-files/* --clobber
+            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES"
           else
             gh release create "$TAG" release-files/* \
               --title "$TITLE" \
