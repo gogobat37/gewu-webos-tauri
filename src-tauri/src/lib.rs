@@ -333,7 +333,9 @@ fn opencode_health_ok(port: u16, pw: &str) -> bool {
     };
     let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
     let _ = stream.set_write_timeout(Some(Duration::from_millis(500)));
-    let mut req = format!("GET /global/health HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n");
+    let mut req = format!(
+        "GET /api/info HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAccept: application/json\r\nConnection: close\r\n"
+    );
     if !pw.is_empty() {
         let raw = format!("opencode:{pw}");
         let b64 = base64_encode(raw.as_bytes());
@@ -343,12 +345,13 @@ fn opencode_health_ok(port: u16, pw: &str) -> bool {
     if io::Write::write_all(&mut stream, req.as_bytes()).is_err() {
         return false;
     }
-    let mut resp = [0u8; 64];
+    let mut resp = [0u8; 512];
     let Ok(n) = io::Read::read(&mut stream, &mut resp) else {
         return false;
     };
     let head = String::from_utf8_lossy(&resp[..n]);
-    head.starts_with("HTTP/1.1 200") || head.starts_with("HTTP/1.0 200")
+    let status_ok = head.starts_with("HTTP/1.1 200") || head.starts_with("HTTP/1.0 200");
+    status_ok && head.to_ascii_lowercase().contains("application/json")
 }
 
 fn base64_encode(input: &[u8]) -> String {
@@ -539,6 +542,7 @@ fn extract_workspace_zip(zip_path: &Path, ws_dst: &Path) -> Result<(), String> {
             "GewuForge-data",
             "GewuProduct-data",
             "GewuTicket-data",
+            "GewuCompile-data",
         ] {
             let _ = fs::create_dir_all(vol_root.join(dom_vol));
         }

@@ -38,12 +38,14 @@ RUNTIME_AGENTS_MD = """# 格物 WebOS 运行空间（极速技能路由指南）
 2. **严禁源码考古与路径盲搜**：用户消息末尾的 `[格物 WebOS 当前锚定上下文]` 已直接给出当前 `domain`、`scope`、数据卷 `data_root` 与任务目录 `task_dir` 精确路径。**严禁**对 `GewuSpace/tools/`、`.runtime/`、`volumes/` 执行 `ls`/`find`/`grep` 或阅读平台源码猜测机制。
 3. **固定任务目录与不移动原则**：
    - 每个任务扁平存放在 `<data_root>/<Domain>-data/<Domain>-YYMM-8hex/`，清单固定为 `MANIFEST-YYMM-8hex.md`（不改目录名与清单名；根据任务与交互将 `title`、`short_title`、`summary`、`tags` 更新入 `MANIFEST` 的 YAML 与正文）。
-   - `GewuResearch`（`G01`–`G07`）：`G01-dropzone` → `G02-source`（`SRC`/`INQ`） → `G03-slices` → `G04-figures`（`FIG`） → `G05-atoms`（`ATM`/`SLP`） → `G06-moc`（`MOC`） → `G07-artifacts`（`ART`）。
+   - `GewuResearch`（`G01`–`G06` + `G04F`）：`G01-dropzone` → `G02-source`（`SRC`/`INQ`） → `G03-slices` → `G04-atoms`（`ATM`/`SLP`/`FIG`） → `G05-moc`（`MOC`） → `G06-artifacts`（`ART`）。
    - `GewuProduct`（`G01`–`G13`）：`G01-dropzone` → `G02-source` → `G03-slices` → `G04-figures` → `G05-strategy` → `G06-scenario` → `G07-requirement` → `G08-group` → `G09-components` → `G10-pages` → `G11-data-rule` → `G12-prototype` → `G13-spec`。
+   - `GewuCompile`（`G01`–`G04`）：`C00-dropzone` → `C01-specs`（`JOB`/`PRF`） → `C02-evidence` → `C03-claims` → `C04-ir` → `C05-emits`。
    - 公共目录：`M01-decision/`、`M02-workbench/`（草稿免检）、`S10-system/`。文档固定 ID 不移动目录，仅通过 `put --id <ID> --set status=<状态>` 修改状态机。
 4. **按需即选技能（零冗余思考，按阶段加载 1 个最匹配技能即刻执行）**：
    - **GewuResearch 知识深研**：立项/问询调度 `research-inquiry` · 投递文件入库 `research-intake` · 网页抓取入库 `research-url-ingest` · 语义切片 `research-slice` · 并行原子萃取与 MOC 织网 `research-distill` · 交付报告合成 `research-report` · 图谱循证问答 `research-qa` · 状态/冷冻维护 `research-vfs`。
    - **GewuProduct 产品设计**：总控 `product-playbook` · 对话共创 `product-brief` · 来源入库 `product-intake` · 切片 `product-slice` · 策略/场景 `product-discovery` · 需求 `product-requirement` · 设计系统 `product-system` · 模块/页面/数据建模 `product-modeling` · 交互原型 `product-prototype` · 终审冻结 `product-review-freeze` · 交接导出 `product-handoff`。
+   - **GewuCompile 语义编译**：立项与文风契约 `semc-plan` · 大语料采矿与微探针锁骨架 `semc-ir` · 文风投影与导出 `semc-emit`。
    - **协同工单与审计**：`ticket-create` / `ticket-flow` / `ticket-triage` / `ticket-gate` · `audit-run` / `audit-remediate`。
 5. **明文选择题规范**：需用户确认方向或取舍时，直接在回复正文中用结构化 Markdown 列出 `A`、`B`、`C` 选项（标明推荐项），禁止调用弹窗控件。
 """

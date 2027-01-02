@@ -23,6 +23,7 @@ GEWU_VERSION="__VERSION__"
 EXPECTED_ARCH="__ARCH__"
 PREFIX="${GEWU_HOME:-$HOME/.local/share/gewu-webos}"
 PORT="${GEWU_PORT:-18760}"
+SCRIPTS_DIR=""
 MODE="start"
 
 usage() {
@@ -33,13 +34,18 @@ Usage:
   bash Gewu.WebOS___VERSION_____ARCH__.sh [options]
 
 Options:
-  --prefix <dir>    Install directory (default: ~/.local/share/gewu-webos)
-  --port <port>     Loopback HTTP port (default: 18760; 0 = random free port)
-  --foreground      Run WebOS server in foreground after install/upgrade
-  --install-only    Install/upgrade files without starting the server
-  -h, --help        Show this help
+  --prefix <dir>       Install directory (default: ~/.local/share/gewu-webos)
+  --port <port>        Loopback HTTP port (default: 18760; 0 = random free port)
+  --scripts-dir <dir>  Directory to place start_gewu.sh / stop_gewu.sh / restart_gewu.sh
+                       (default: current working directory if writable, else <prefix>)
+  --foreground         Run WebOS server in foreground after install/upgrade
+  --install-only       Install/upgrade files without starting the server
+  -h, --help           Show this help
 
-After installation, manage the server anytime with:
+After installation, manage the background server anytime with:
+  bash start_gewu.sh     # 后台启动（内置端口配置与访问反显提示）
+  bash stop_gewu.sh      # 停止后台服务
+  bash restart_gewu.sh   # 后台重启服务
   gewu-webos-server start|stop|restart|status|logs|run
 EOF
 }
@@ -54,6 +60,10 @@ while [[ $# -gt 0 ]]; do
       PORT="$2"; shift 2 ;;
     --port=*)
       PORT="${1#*=}"; shift ;;
+    --scripts-dir)
+      SCRIPTS_DIR="$2"; shift 2 ;;
+    --scripts-dir=*)
+      SCRIPTS_DIR="${1#*=}"; shift ;;
     --foreground)
       MODE="run"; shift ;;
     --install-only)
@@ -174,21 +184,39 @@ else:
 
 vol_root = ws_dir / "volumes"
 vol_root.mkdir(parents=True, exist_ok=True)
-for dom in ("GewuResearch-data", "GewuAudit-data", "GewuForge-data", "GewuProduct-data", "GewuTicket-data"):
+for dom in ("GewuResearch-data", "GewuAudit-data", "GewuForge-data", "GewuProduct-data", "GewuTicket-data", "GewuCompile-data"):
     (vol_root / dom).mkdir(parents=True, exist_ok=True)
 PYEOF
 
-echo "[3/3] Installing launcher $BIN_DIR/gewu-webos-server ..."
+PREFIX="$(cd "$PREFIX" && pwd)"
+RUNTIME_DIR="$PREFIX/runtime"
+WS_DIR="$PREFIX/workspace"
+BIN_DIR="$PREFIX/bin"
+STATE_DIR="$PREFIX/state"
+
+if [[ -z "$SCRIPTS_DIR" ]]; then
+  if [[ -w "$PWD" ]]; then
+    SCRIPTS_DIR="$PWD"
+  else
+    SCRIPTS_DIR="$PREFIX"
+  fi
+fi
+mkdir -p "$SCRIPTS_DIR"
+SCRIPTS_DIR="$(cd "$SCRIPTS_DIR" && pwd)"
+
+echo "[3/3] Installing launcher & start/stop/restart helper scripts ..."
 cat > "$BIN_DIR/gewu-webos-server" <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
 
 PREFIX="$PREFIX"
+SCRIPTS_DIR="$SCRIPTS_DIR"
 RUNTIME_DIR="\$PREFIX/runtime"
 WS_DIR="\$PREFIX/workspace"
 STATE_DIR="\$PREFIX/state"
 PID_FILE="\$STATE_DIR/webos.pid"
 URL_FILE="\$STATE_DIR/webos.url"
+PORT_FILE="\$STATE_DIR/webos.port"
 LOG_FILE="\$STATE_DIR/webos.log"
 DEFAULT_PORT="$PORT"
 
@@ -218,23 +246,33 @@ detect_host_ip() {
 
 print_access_info() {
   local url="\$1"
+  local title="\${2:-格物 WebOS 后台服务运行中}"
+  local pid="\$(cat "\$PID_FILE" 2>/dev/null || echo "-")"
   local port
   port="\$(echo "\$url" | sed -n 's#.*127\.0\.0\.1:\([0-9]*\).*#\1#p')"
-  [[ -n "\$port" ]] || port="\$DEFAULT_PORT"
+  [[ -n "\$port" ]] || port="\$(cat "\$PORT_FILE" 2>/dev/null || echo "\$DEFAULT_PORT")"
   local hip
   hip="\$(detect_host_ip)"
   echo ""
   echo "================================================================"
-  echo "  Gewu WebOS is running! (headless Linux server)"
-  echo "================================================================"
-  echo "  Login URL (open in browser):"
-  echo "    \$url"
-  echo ""
-  echo "  From your local Mac/Windows terminal, forward the port via SSH:"
+  echo "  [\${title}]（Linux 无桌面后台模式）"
+  echo "----------------------------------------------------------------"
+  echo "  运行状态 : RUNNING (PID: \${pid})"
+  echo "  监听端口 : 127.0.0.1:\${port}"
+  echo "  登录地址 : \${url}"
+  echo "  数据目录 : \${WS_DIR}/volumes"
+  echo "  日志文件 : \${LOG_FILE}"
+  echo "----------------------------------------------------------------"
+  echo "  本机浏览器访问方式（在 Mac / Windows 本地终端执行 SSH 转发）："
   echo "    ssh -N -L \${port}:127.0.0.1:\${port} \${USER:-user}@\${hip}"
-  echo ""
-  echo "  Manage server:"
-  echo "    \$PREFIX/bin/gewu-webos-server status | logs | stop | restart"
+  echo "  隧道建立后，在本机浏览器打开上方「登录地址」即可使用。"
+  echo "----------------------------------------------------------------"
+  echo "  快捷启停脚本（已内置端口 \${DEFAULT_PORT}，可直接修改脚本内 PORT）："
+  echo "    后台启动 : bash \${SCRIPTS_DIR}/start_gewu.sh"
+  echo "    停止服务 : bash \${SCRIPTS_DIR}/stop_gewu.sh"
+  echo "    后台重启 : bash \${SCRIPTS_DIR}/restart_gewu.sh"
+  echo "    查看状态 : \${PREFIX}/bin/gewu-webos-server status"
+  echo "    实时日志 : \${PREFIX}/bin/gewu-webos-server logs"
   echo "================================================================"
 }
 
@@ -249,14 +287,17 @@ cmd_start() {
   done
 
   if is_running; then
-    echo "Gewu WebOS is already running (PID \$(cat "\$PID_FILE"))."
-    [[ -f "\$URL_FILE" ]] && print_access_info "\$(cat "\$URL_FILE")"
+    if [[ -f "\$URL_FILE" ]]; then
+      print_access_info "\$(cat "\$URL_FILE")" "格物 WebOS 已在后台运行（无需重复启动）"
+    else
+      echo "[格物 WebOS] 服务已在后台运行（PID \$(cat "\$PID_FILE")）。"
+    fi
     return 0
   fi
 
   mkdir -p "\$STATE_DIR"
   : > "\$LOG_FILE"
-  rm -f "\$URL_FILE"
+  rm -f "\$URL_FILE" "\$PORT_FILE"
 
   cd "\$WS_DIR"
   nohup "\$PY_EXE" -I -X utf8 -B "\$WS_DIR/gewu" web --desktop --port "\$port" --idle-sec 0 >>"\$LOG_FILE" 2>&1 </dev/null &
@@ -266,7 +307,7 @@ cmd_start() {
   local url=""
   for _ in \$(seq 1 120); do
     if ! kill -0 "\$pid" 2>/dev/null; then
-      echo "[error] Gewu WebOS backend exited unexpectedly. Log:" >&2
+      echo "[错误] 格物 WebOS 后台进程异常退出，请查看日志（\$LOG_FILE）：" >&2
       cat "\$LOG_FILE" >&2
       rm -f "\$PID_FILE"
       return 1
@@ -291,14 +332,18 @@ for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
   done
 
   if [[ -z "\$url" ]]; then
-    echo "[error] Timed out waiting for WebOS listening handshake. Log:" >&2
+    echo "[错误] 等待 WebOS 启动握手超时，请查看日志（\$LOG_FILE）：" >&2
     cat "\$LOG_FILE" >&2
     return 1
   fi
 
+  local actual_port
+  actual_port="\$(echo "\$url" | sed -n 's#.*127\.0\.0\.1:\([0-9]*\).*#\1#p')"
+  [[ -n "\$actual_port" ]] || actual_port="\$port"
+  printf '%s\n' "\$actual_port" > "\$PORT_FILE"
   printf '%s\n' "\$url" > "\$URL_FILE"
   chmod 600 "\$URL_FILE" 2>/dev/null || true
-  print_access_info "\$url"
+  print_access_info "\$url" "格物 WebOS 后台启动成功"
 }
 
 cmd_run() {
@@ -315,9 +360,12 @@ cmd_run() {
 }
 
 cmd_stop() {
+  local last_port
+  last_port="\$(cat "\$PORT_FILE" 2>/dev/null || echo "\$DEFAULT_PORT")"
   if ! is_running; then
     rm -f "\$PID_FILE"
-    echo "Gewu WebOS is not running."
+    echo "[格物 WebOS] 当前未检测到运行中的后台服务（默认端口: \${last_port}）。"
+    echo "             如需启动请执行：bash \${SCRIPTS_DIR}/start_gewu.sh"
     return 0
   fi
   local pid
@@ -329,15 +377,22 @@ cmd_stop() {
   done
   kill -9 "\$pid" 2>/dev/null || true
   rm -f "\$PID_FILE"
-  echo "Gewu WebOS stopped (PID \$pid)."
+  echo "================================================================"
+  echo "  [格物 WebOS 后台服务已停止]"
+  echo "----------------------------------------------------------------"
+  echo "  原进程 PID : \${pid}"
+  echo "  原监听端口 : \${last_port}"
+  echo "  重新启动   : bash \${SCRIPTS_DIR}/start_gewu.sh"
+  echo "================================================================"
 }
 
 cmd_status() {
   if is_running; then
     echo "Status: RUNNING (PID \$(cat "\$PID_FILE"))"
-    [[ -f "\$URL_FILE" ]] && print_access_info "\$(cat "\$URL_FILE")"
+    [[ -f "\$URL_FILE" ]] && print_access_info "\$(cat "\$URL_FILE")" "格物 WebOS 运行状态"
   else
     echo "Status: STOPPED"
+    echo "[格物 WebOS] 当前未运行。启动请执行：bash \${SCRIPTS_DIR}/start_gewu.sh"
     return 1
   fi
 }
@@ -346,7 +401,7 @@ cmd_logs() {
   if [[ -f "\$LOG_FILE" ]]; then
     tail -n 100 -f "\$LOG_FILE"
   else
-    echo "No log file yet: \$LOG_FILE"
+    echo "[格物 WebOS] 暂无日志文件：\$LOG_FILE"
   fi
 }
 
@@ -366,14 +421,134 @@ esac
 EOF
 chmod 0755 "$BIN_DIR/gewu-webos-server"
 
-if mkdir -p "$HOME/.local/bin" 2>/dev/null; then
-  ln -sf "$BIN_DIR/gewu-webos-server" "$HOME/.local/bin/gewu-webos-server" 2>/dev/null || true
+cat > "$BIN_DIR/start_gewu.sh" <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+
+# ================================================================
+# 格物 WebOS 无桌面版 · 后台启动脚本
+# 修改下方 PORT 可更改默认监听端口；也可通过 --port <端口> 临时覆盖
+# 用法：bash start_gewu.sh [--port ${PORT}]
+# ================================================================
+PORT="\${GEWU_PORT:-${PORT}}"
+PREFIX="${PREFIX}"
+SERVER_BIN="\$PREFIX/bin/gewu-webos-server"
+
+while [[ \$# -gt 0 ]]; do
+  case "\$1" in
+    --port) PORT="\$2"; shift 2 ;;
+    --port=*) PORT="\${1#*=}"; shift ;;
+    -h|--help)
+      echo "用法：bash \$0 [--port <端口号>]（当前默认端口：\${PORT}）"
+      exit 0 ;;
+    *)
+      echo "[提示] 忽略未知参数：\$1" >&2
+      shift ;;
+  esac
+done
+
+if [[ ! -x "\$SERVER_BIN" ]]; then
+  SCRIPT_HOME="\$(cd "\$(dirname "\$0")" && pwd)"
+  INSTALLER="\$(find "\$SCRIPT_HOME" -maxdepth 1 -type f -name 'Gewu.WebOS_*.sh' | head -n 1 || true)"
+  if [[ -n "\$INSTALLER" ]]; then
+    echo ">>> [格物 WebOS] 首次运行，正在通过 \$(basename "\$INSTALLER") 自动安装并在端口 \${PORT} 后台启动..."
+    exec bash "\$INSTALLER" --prefix "\$PREFIX" --scripts-dir "\$SCRIPT_HOME" --port "\$PORT"
+  fi
+  echo "[错误] 未找到已安装的格物 WebOS 服务程序：\$SERVER_BIN" >&2
+  echo "       请先执行安装包：bash Gewu.WebOS_${GEWU_VERSION}_${EXPECTED_ARCH}.sh --port \${PORT}" >&2
+  exit 1
 fi
+
+echo ">>> [格物 WebOS] 正在后台启动服务（端口: \${PORT}，安装目录: \${PREFIX}）..."
+exec "\$SERVER_BIN" start --port "\$PORT"
+EOF
+chmod 0755 "$BIN_DIR/start_gewu.sh"
+
+cat > "$BIN_DIR/stop_gewu.sh" <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+
+# ================================================================
+# 格物 WebOS 无桌面版 · 停止后台服务脚本
+# 用法：bash stop_gewu.sh
+# ================================================================
+PORT="\${GEWU_PORT:-${PORT}}"
+PREFIX="${PREFIX}"
+SERVER_BIN="\$PREFIX/bin/gewu-webos-server"
+
+if [[ ! -x "\$SERVER_BIN" ]]; then
+  echo "[提示] 未检测到已安装的格物 WebOS 服务程序（\$SERVER_BIN），无需停止。"
+  exit 0
+fi
+
+echo ">>> [格物 WebOS] 正在停止后台服务（配置端口: \${PORT}）..."
+exec "\$SERVER_BIN" stop
+EOF
+chmod 0755 "$BIN_DIR/stop_gewu.sh"
+
+cat > "$BIN_DIR/restart_gewu.sh" <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+
+# ================================================================
+# 格物 WebOS 无桌面版 · 后台重启脚本
+# 修改下方 PORT 可更改默认监听端口；也可通过 --port <端口> 临时覆盖
+# 用法：bash restart_gewu.sh [--port ${PORT}]
+# ================================================================
+PORT="\${GEWU_PORT:-${PORT}}"
+PREFIX="${PREFIX}"
+SERVER_BIN="\$PREFIX/bin/gewu-webos-server"
+
+while [[ \$# -gt 0 ]]; do
+  case "\$1" in
+    --port) PORT="\$2"; shift 2 ;;
+    --port=*) PORT="\${1#*=}"; shift ;;
+    -h|--help)
+      echo "用法：bash \$0 [--port <端口号>]（当前默认端口：\${PORT}）"
+      exit 0 ;;
+    *)
+      echo "[提示] 忽略未知参数：\$1" >&2
+      shift ;;
+  esac
+done
+
+if [[ ! -x "\$SERVER_BIN" ]]; then
+  echo "[错误] 未找到已安装的格物 WebOS 服务程序：\$SERVER_BIN" >&2
+  echo "       请先执行安装包：bash Gewu.WebOS_${GEWU_VERSION}_${EXPECTED_ARCH}.sh --port \${PORT}" >&2
+  exit 1
+fi
+
+echo ">>> [格物 WebOS] 正在后台重启服务（端口: \${PORT}，安装目录: \${PREFIX}）..."
+exec "\$SERVER_BIN" restart --port "\$PORT"
+EOF
+chmod 0755 "$BIN_DIR/restart_gewu.sh"
+
+if [[ "$SCRIPTS_DIR" != "$BIN_DIR" ]]; then
+  for helper in start_gewu.sh stop_gewu.sh restart_gewu.sh; do
+    cp -f "$BIN_DIR/$helper" "$SCRIPTS_DIR/$helper"
+    chmod 0755 "$SCRIPTS_DIR/$helper"
+  done
+fi
+
+if mkdir -p "$HOME/.local/bin" 2>/dev/null; then
+  for bin_name in gewu-webos-server start_gewu.sh stop_gewu.sh restart_gewu.sh; do
+    ln -sf "$BIN_DIR/$bin_name" "$HOME/.local/bin/$bin_name" 2>/dev/null || true
+  done
+fi
+
+echo "      已生成快捷启停脚本到：$SCRIPTS_DIR/{start_gewu.sh,stop_gewu.sh,restart_gewu.sh}"
 
 case "$MODE" in
   install-only)
-    echo "Installed Gewu WebOS v$GEWU_VERSION ($EXPECTED_ARCH) to $PREFIX"
-    echo "Start anytime with: $BIN_DIR/gewu-webos-server start --port $PORT"
+    echo "================================================================"
+    echo "  [格物 WebOS v${GEWU_VERSION} (${EXPECTED_ARCH}) 安装完成]"
+    echo "----------------------------------------------------------------"
+    echo "  安装目录 : $PREFIX"
+    echo "  默认端口 : $PORT"
+    echo "  后台启动 : bash $SCRIPTS_DIR/start_gewu.sh"
+    echo "  停止服务 : bash $SCRIPTS_DIR/stop_gewu.sh"
+    echo "  后台重启 : bash $SCRIPTS_DIR/restart_gewu.sh"
+    echo "================================================================"
     ;;
   run)
     exec "$BIN_DIR/gewu-webos-server" run --port "$PORT"

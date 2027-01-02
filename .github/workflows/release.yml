@@ -324,12 +324,17 @@ jobs:
             --version "$PKG_VER" \
             --output "$SH_OUT"
           ls -lh "$SH_OUT"
-          # End-to-end smoke test of self-extracting headless .sh installer & launcher
+          # End-to-end smoke test of self-extracting headless .sh installer & start/stop/restart scripts
           TEST_PREFIX="/tmp/gewu-sh-smoke"
           rm -rf "$TEST_PREFIX"
-          bash "$SH_OUT" --prefix "$TEST_PREFIX" --port 0
+          bash "$SH_OUT" --prefix "$TEST_PREFIX" --scripts-dir "$TEST_PREFIX" --port 0
           "$TEST_PREFIX/bin/gewu-webos-server" status
-          "$TEST_PREFIX/bin/gewu-webos-server" stop
+          test -x "$TEST_PREFIX/start_gewu.sh"
+          test -x "$TEST_PREFIX/stop_gewu.sh"
+          test -x "$TEST_PREFIX/restart_gewu.sh"
+          bash "$TEST_PREFIX/start_gewu.sh"
+          bash "$TEST_PREFIX/restart_gewu.sh" --port 0
+          bash "$TEST_PREFIX/stop_gewu.sh"
           rm -rf "$TEST_PREFIX"
 
       - name: Collect release installers
@@ -387,8 +392,12 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p release-files
-          find release-raw -type f -exec cp -v {} release-files/ \;
-          (cd release-files && sha256sum * > SHA256SUMS.txt)
+          while IFS= read -r -d '' f; do
+            base="$(basename "$f")"
+            norm="${base// /.}"
+            cp -v "$f" "release-files/$norm"
+          done < <(find release-raw -type f -print0)
+          (cd release-files && LC_ALL=C sha256sum * > SHA256SUMS.txt)
           cat release-files/SHA256SUMS.txt
 
       - name: Create GitHub Release
@@ -418,7 +427,7 @@ jobs:
 
           NOTES="Multi-platform Tauri v2 build for Gewu WebOS (${PKG_VER}).
 
-          Included targets (8 packages):
+          Included targets (8 packages + SHA256SUMS.txt):
           - **macOS**: \`Gewu.WebOS_${PKG_VER}_aarch64.dmg\` (Apple Silicon) · \`Gewu.WebOS_${PKG_VER}_x64.dmg\` (Intel)
           - **Windows**: \`Gewu.WebOS_${PKG_VER}_x64-setup.exe\` · \`Gewu.WebOS_${PKG_VER}_arm64-setup.exe\`
           - **Linux Desktop (.deb)**: \`Gewu.WebOS_${PKG_VER}_amd64.deb\` · \`Gewu.WebOS_${PKG_VER}_arm64.deb\`
@@ -426,12 +435,15 @@ jobs:
 
           Source workspace: \`gogobat37/GewuZone@${{ inputs.source_ref || 'main' }}\`
 
-          > **无图形界面 Linux（.sh 一键安装并启动，浏览器访问）**：
+          > **无图形界面 Linux（.sh 一键安装并后台启动，自动生成启停脚本）**：
           > \`\`\`bash
           > curl -fLO https://github.com/gogobat37/gewu-webos-tauri/releases/download/${TAG}/Gewu.WebOS_${PKG_VER}_arm64.sh
           > bash Gewu.WebOS_${PKG_VER}_arm64.sh --port 18760
-          > # 在本机终端执行输出提示中的 ssh -N -L 18760:127.0.0.1:18760 ... 并在浏览器打开打印的 Login URL
-          > # 后续管理：gewu-webos-server start | status | logs | stop | restart
+          > # 首次安装后会自动在当前目录生成快捷脚本（内置端口 18760 与清晰中文反显提示）：
+          > #   bash start_gewu.sh    # 后台启动
+          > #   bash stop_gewu.sh     # 停止后台服务
+          > #   bash restart_gewu.sh  # 后台重启
+          > # 在本机终端执行输出提示中的 ssh -N -L 18760:127.0.0.1:18760 ... 并在浏览器打开打印的登录地址
           > \`\`\`
 
           > **macOS 首次打开提示（未配置 Apple 公证证书时）**：
